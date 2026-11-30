@@ -7,6 +7,15 @@ plugins {
     id("rust")
 }
 
+// Release signing. The keystore and its passwords stay on the build machine, never in git:
+//   RACKY_KEYSTORE            path to the .jks (default: racky-release.jks in your home folder)
+//   RACKY_KEYSTORE_PASSWORD   its password (app/scripts/android-release.ps1 asks for it)
+//   RACKY_KEY_ALIAS           key alias (default: racky)
+//   RACKY_KEY_PASSWORD        key password (default: same as the keystore's)
+// Without RACKY_KEYSTORE_PASSWORD the release APK is built unsigned, as before.
+val releaseKeystore = file(System.getenv("RACKY_KEYSTORE") ?: "${System.getProperty("user.home")}/racky-release.jks")
+val releaseStorePassword: String? = System.getenv("RACKY_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+
 val tauriProperties = Properties().apply {
     val propFile = file("tauri.properties")
     if (propFile.exists()) {
@@ -25,6 +34,17 @@ android {
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
     }
+    signingConfigs {
+        if (releaseStorePassword != null) {
+            create("release") {
+                if (!releaseKeystore.exists()) throw GradleException("Keystore not found: $releaseKeystore (set RACKY_KEYSTORE)")
+                storeFile = releaseKeystore
+                storePassword = releaseStorePassword
+                keyAlias = System.getenv("RACKY_KEY_ALIAS") ?: "racky"
+                keyPassword = System.getenv("RACKY_KEY_PASSWORD")?.takeIf { it.isNotEmpty() } ?: releaseStorePassword
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -39,6 +59,8 @@ android {
             }
         }
         getByName("release") {
+            if (releaseStorePassword != null) signingConfig = signingConfigs.getByName("release")
+            else logger.warn("RACKY_KEYSTORE_PASSWORD is not set: the release APK will be unsigned (app/scripts/android-release.ps1 signs it)")
             optimization {
                enable = true
             }

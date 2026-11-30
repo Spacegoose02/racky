@@ -58,7 +58,7 @@ Windows installers come from `npm run build` on a Windows PC; upload the `.exe`/
 
 ### Android
 
-Needs Android Studio (SDK, NDK, a JDK 17+) and the Rust Android targets:
+Needs the Android SDK and NDK (Android Studio, or the command-line tools), a JDK 17+ and the Rust Android targets:
 
 ```bash
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
@@ -69,6 +69,26 @@ npm run android:build    # APK in src-tauri/gen/android/app/build/outputs/apk/
 ```
 
 Android only allows `https://` servers in release builds; use your public Racky address.
+
+#### Signed release APK
+
+Phones only install updates signed with the same key, so one keystore signs every release. Make it once
+(it asks for a password; keep the file and password backed up, outside the repo):
+
+```powershell
+& "$env:USERPROFILE\.jdks\jdk-21.0.12.1+1\bin\keytool.exe" -genkeypair -v -keystore "$env:USERPROFILE\racky-release.jks" -alias racky -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then build a signed APK; the script asks for the password and keeps it only in that PowerShell window:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File app\scripts\android-release.ps1
+```
+
+The signed APK lands in `app/src-tauri/gen/android/app/build/outputs/apk/universal/release/`. Other machines or CI
+can set `RACKY_KEYSTORE`, `RACKY_KEYSTORE_PASSWORD`, `RACKY_KEY_ALIAS` (default `racky`) and `RACKY_KEY_PASSWORD`
+(default: same as the keystore's) instead; `app/src-tauri/gen/android/app/build.gradle.kts` reads them. Without a
+password the release APK is built unsigned.
 
 `src-tauri/gen/android` is committed. Racky's own Android code lives there too:
 `MainActivity.kt` handles **Share to Racky** (text and links shared from other apps open in the
