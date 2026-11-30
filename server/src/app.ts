@@ -29,6 +29,7 @@ import * as S from "./services/search.js";
 import * as T from "./services/templates.js";
 import * as CM from "./services/comments.js";
 import * as FT from "./services/fileText.js";
+import * as SITE from "./services/sites.js";
 
 export { VERSION };
 
@@ -78,7 +79,23 @@ export function createApp(ctx: Ctx) {
     for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
   });
 
-  app.use("*", identify(ctx));
+  // A custom doc-site domain (docs.example.com) serves one public notebook and nothing else:
+  // no sign-in, no private API, no MCP. Its requests are anonymous even if a cookie turns up.
+  const siteHost = (c: Context<Env>) => SITE.siteForHost(ctx, c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || c.req.header("host"));
+  const ident = identify(ctx);
+  app.use("*", async (c, next) => {
+    const slug = siteHost(c);
+    if (!slug) return ident(c, next);
+    c.set("actor", null);
+    const p = new URL(c.req.url).pathname;
+    const allowed =
+      c.req.method === "GET" &&
+      (p === "/api/health" || p.startsWith("/api/attachments/") || p === `/api/public/${slug}` || p.startsWith(`/api/public/${slug}/`));
+    if (p.startsWith("/api/") || p === "/mcp") {
+      if (!allowed) return c.json({ error: "not_found", message: "this address only serves a public site" }, 404);
+    }
+    return next();
+  });
 
   app.get("/api/health", (c) => c.json({ ok: true, version: VERSION }));
 
@@ -121,6 +138,11 @@ export function createApp(ctx: Ctx) {
 
   // ---- Public pages (no sign-in) ----
   app.get("/api/public/:nb", (c) => c.json(publicNotebook(ctx, c.req.param("nb"))));
+  app.get("/api/public/:nb/search", (c) => c.json(SITE.siteSearch(ctx, c.req.param("nb"), c.req.query("q") ?? "", c.req.query("v") || undefined)));
+  app.get("/api/public/:nb/v/:label", (c) => c.json(SITE.publicVersion(ctx, c.req.param("nb"), c.req.param("label"))));
+  app.get("/api/public/:nb/v/:label/:note", (c) =>
+    c.json(SITE.publicVersionNote(ctx, c.req.param("nb"), c.req.param("label"), c.req.param("note"))),
+  );
   app.get("/api/public/:nb/:note", (c) => c.json(publicNoteBySlug(ctx, c.req.param("nb"), c.req.param("note"))));
 
   // Attachments allow anonymous reads when the note is public, so they sit before requireActor.
@@ -224,6 +246,15 @@ export function createApp(ctx: Ctx) {
   });
 
   // Export / import a notebook (zip of markdown + attachments).
+  api.get("/notebooks/:id/site", (c) => c.json(SITE.getSite(ctx, actor(c), c.req.param("id"))));
+  api.patch("/notebooks/:id/site", async (c) => c.json(SITE.updateSite(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.SiteUpdate))));
+  api.post("/notebooks/:id/versions", async (c) =>
+    c.json(SITE.publishVersion(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.VersionCreate)), 201),
+  );
+  api.delete("/notebooks/:id/versions/:label", (c) => {
+    SITE.deleteVersion(ctx, actor(c), c.req.param("id"), c.req.param("label"));
+    return c.body(null, 204);
+  });
   api.get("/notebooks/:id/tree", (c) => c.json({ pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) }));
   api.get("/notebooks/:id/export", (c) => {
     const { filename, stream } = exportNotebook(ctx, actor(c), c.req.param("id"));
@@ -455,8 +486,11 @@ export function createApp(ctx: Ctx) {
           "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
         });
       }
-      // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>
-      return c.html(index, 200, { "Cache-Control": "no-cache" });
+      // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>.
+      // On a doc-site domain the page is told which notebook it is, so "/" is that site's home.
+      const site = siteHost(c);
+      const html = site ? index.replace("<head>", `<head><script>window.__RACKY_SITE__=${JSON.stringify(site)}</script>`) : index;
+      return c.html(html, 200, { "Cache-Control": "no-cache" });
     });
   } else {
     app.get("/", (c) =>

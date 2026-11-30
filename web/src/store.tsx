@@ -53,7 +53,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  // A doc-site domain (docs.example.com) is anonymous and only serves public pages.
+  useEffect(() => { if (!window.__RACKY_SITE__) refresh(); else setStatus("signed-out"); }, [refresh]);
 
   // Apps: keep the offline copy in sync once signed in, and refresh lists after each sync.
   useEffect(() => {

@@ -9,8 +9,11 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 | Method | Path | |
 |---|---|---|
 | GET | `/health` | `{ ok, version }` |
-| GET | `/public/:notebookSlug` | public notebook + its notes (no content) |
-| GET | `/public/:notebookSlug/:noteSlug` | one public note with content |
+| GET | `/public/:notebookSlug` | public notebook + its notes (no content), `site` (title, logo, theme, homeNoteId, footer) and `versions` |
+| GET | `/public/:notebookSlug/:noteSlug` | one public note with content (+ `site`) |
+| GET | `/public/:notebookSlug/v/:label` | a published version: the same shape, frozen, plus `version` |
+| GET | `/public/:notebookSlug/v/:label/:noteSlug` | one page of a published version |
+| GET | `/public/:notebookSlug/search?q=&v=` | word search over the site's public pages (or version `v`): `{ results: [{ slug, title, snippet }] }` |
 | GET | `/attachments/:id` | download; public if the note is public. Supports `Range`. `?download` forces a save dialog |
 
 ## Sign-in (built-in, only when `RACKY_ADMIN_PASSWORD` is set)
@@ -152,6 +155,10 @@ MCP has a `daily_note` tool.
 Notes take `parentId` (a note in the same notebook, or null) and `position` (sort order) on create and update.
 `GET /notes/:id` also returns `ancestors` (top first). Moving a note to another notebook takes it out of its parent.
 
+| GET | `/notebooks/:id/site` | doc site settings and versions: `{ site: { title, logo, theme, domain, homeNoteId, footer }, versions }` |
+| PATCH | `/notebooks/:id/site` | owner: any of those fields. `theme` is visitor\|forest\|paper\|dark\|nuclear\|storms\|tropical\|laser. `domain` must be unique |
+| POST | `/notebooks/:id/versions` | editor: `{ label, notes? }` freezes the public pages as version `label` (letters, digits, `.`, `-`, `_`). 409 if it exists |
+| DELETE | `/notebooks/:id/versions/:label` | owner |
 | GET | `/notebooks/:id/tree` | `{ pages: [{ id, title, slug, kind, pinned, parentId, position, updatedAt }] }` (memos left out) |
 |---|---|---|
 
@@ -227,3 +234,9 @@ Per user: connect with a Raccboard API token (`rb_...`, made in Raccboard settin
 ## Admin
 | POST | `/admin/backup` | writes a DB snapshot to `/data/backups` |
 |---|---|---|
+
+## Doc-site domains
+
+When a request's `Host` (or `X-Forwarded-Host`) is a notebook's site `domain`, Racky serves only that public site:
+the web app opens at the site's home, `/<page>` and `/v/<label>/<page>` work, and every other API path and `/mcp`
+answer 404. Requests on that domain are always anonymous.

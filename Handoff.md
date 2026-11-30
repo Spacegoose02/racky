@@ -112,7 +112,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts),
 `saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`),
 `note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
-`attachment_text` + `attachment_fts` (words found in files).
+`attachment_text` + `attachment_fts` (words found in files), `notebook_sites` (doc-site look, custom `domain`),
+`site_versions` + `site_version_pages` (frozen copies of a public notebook's pages).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -238,7 +239,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    the `/` menu lives in `useSuggest`, editor keys in `editorKeys.ts`; see docs/writing.md). All plain markdown.
 5. **Knowledge base**: graph view of links (done: `LK.graph`, `/graph` page and a local graph in the note's details,
    canvas force layout in `GraphView.tsx`); search inside attachments (done: `services/fileText.ts`, `attachment_fts`,
-   pdftotext/tesseract when installed, both in the Docker image); versioned doc sites for setup guides (next).
+   pdftotext/tesseract when installed, both in the Docker image); versioned doc sites (done: `services/sites.ts`; site title, emoji logo, theme, home page,
+   footer and custom domain in Notebook settings > Doc site; "Publish" freezes the public pages at `/<nb>/v/<label>`;
+   version picker, old-version banner and `/` search on the public layout; a site domain serves only that site).
 6. **Database views**: notes as table, board or calendar with custom properties.
 7. **Trust and safety**: audit log; comment-only access and expiring share links; one-click restore from backup;
    end-to-end encrypted private notebooks (these can't be searched on the server or read by agents).

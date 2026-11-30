@@ -7,7 +7,7 @@ import { NotePage } from "./pages/NotePage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignIn } from "./pages/SignIn";
-import { PublicPage } from "./pages/PublicPages";
+import { PublicPage, siteDomainSlug } from "./pages/PublicPages";
 import { GoPage, KnowledgePage } from "./pages/KnowledgePage";
 import { DailyPage } from "./pages/DailyPage";
 import { InboxPage } from "./pages/InboxPage";
@@ -20,11 +20,24 @@ function Routed() {
   const { status, error } = useStore();
   const loc = useLocation();
 
+  // A custom doc-site domain shows that one site, at its own root.
+  if (siteDomainSlug()) {
+    return (
+      <Routes>
+        <Route path="/" element={<PublicPage />} />
+        <Route path="/v/:label" element={<PublicPage />} />
+        <Route path="/v/:label/:note" element={<PublicPage />} />
+        <Route path="/:note" element={<PublicPage />} />
+      </Routes>
+    );
+  }
   // Public pages (/:notebook/:note) work without signing in.
   if (!isAppPath(loc.pathname)) {
     return (
       <Routes>
         <Route path="/:nb" element={<PublicPage />} />
+        <Route path="/:nb/v/:label" element={<PublicPage />} />
+        <Route path="/:nb/v/:label/:note" element={<PublicPage />} />
         <Route path="/:nb/:note" element={<PublicPage />} />
       </Routes>
     );

@@ -1,48 +1,69 @@
-import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api, timeAgo, type Note, type Notebook } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, timeAgo, type Note, type PublicSite, type Site } from "../api";
+import { applyTheme } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { headings } from "../util";
 import { slugify } from "../wikilinks";
 import { useStore } from "../store";
 
+declare global { interface Window { __RACKY_SITE__?: string } }
+/** On a doc-site domain (docs.example.com) the server says which notebook this is; paths then drop the notebook. */
+export const siteDomainSlug = () => window.__RACKY_SITE__;
+
 /**
- * Public documentation layout, e.g. notes.sgiu.net/bingebandit/install.
- * Left: the notebook's pages. Middle: the guide. Right: "On this page" contents.
+ * Public documentation layout, e.g. notes.sgiu.net/bingebandit/install, or /bingebandit/v/1.0/install
+ * for a frozen version. Left: the notebook's pages. Middle: the guide. Right: "On this page" contents.
  */
 export function PublicPage() {
-  const { nb = "", note } = useParams();
+  const params = useParams();
+  const nb = siteDomainSlug() ?? params.nb ?? "";
+  const { note, label } = params;
+  const base = siteDomainSlug() ? "" : `/${nb}`;
+  const root = `${base}${label ? `/v/${label}` : ""}`;
   const { status } = useStore();
+  const nav = useNavigate();
   // undefined = loading, null = not public
-  const [book, setBook] = useState<{ notebook: Notebook; notes: Note[] } | null | undefined>(undefined);
+  const [book, setBook] = useState<PublicSite | null | undefined>(undefined);
   const [page, setPage] = useState<Note | null>(null);
   const [missing, setMissing] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [lone, setLone] = useState<Site | null>(null);
 
   useEffect(() => {
     setMissing(false);
     setBook(undefined);
-    api.publicNotebook(nb).then(setBook).catch(() => setBook(null));
-  }, [nb]);
+    api.publicNotebook(nb, label).then(setBook).catch(() => setBook(null));
+  }, [nb, label]);
 
   useEffect(() => {
     setPage(null);
     setMenu(false);
     if (note) {
-      api.publicNote(nb, note).then((r) => setPage(r.note)).catch(() => setMissing(true));
+      api.publicNote(nb, note, label).then((r) => { setPage(r.note); setLone(r.site ?? null); }).catch(() => setMissing(true));
     }
-  }, [nb, note]);
+  }, [nb, note, label]);
 
-  // A notebook page with no note picked shows its first pinned guide, or the list.
-  const landing = !note && book ? book.notes[0] : null;
+  // A notebook page with no note picked shows the site's home page, else its first pinned guide.
+  const landing = !note && book ? (book.notes.find((n) => n.id === book.site.homeNoteId) ?? book.notes[0]) : null;
   useEffect(() => {
-    if (landing && !note) api.publicNote(nb, landing.slug).then((r) => setPage(r.note)).catch(() => {});
-  }, [landing, nb, note]);
+    if (landing && !note) api.publicNote(nb, landing.slug, label).then((r) => setPage(r.note)).catch(() => {});
+  }, [landing, nb, note, label]);
+
+  const site = book?.site ?? lone;
+  const siteTitle = site?.title || book?.notebook.title || "Racky";
+
+  // The site can pick its own look; it is the visitor's own theme again when they leave.
+  useEffect(() => {
+    if (!site || site.theme === "visitor") return;
+    document.documentElement.setAttribute("data-theme", site.theme);
+    return () => applyTheme();
+  }, [site?.theme]);
 
   useEffect(() => {
-    const t = page?.title ?? book?.notebook.title;
-    document.title = t ? `${t} · Racky` : "Racky";
-  }, [page, book]);
+    const t = page?.title;
+    document.title = t && t !== siteTitle ? `${t} · ${siteTitle}` : siteTitle;
+  }, [page, siteTitle]);
 
   useEffect(() => {
     if (page && location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
@@ -50,30 +71,51 @@ export function PublicPage() {
 
   if (missing || (!note && book === null)) return <NotFound />;
   const toc = page ? headings(page.content ?? "") : [];
+  const versions = book?.versions ?? [];
+  const pickVersion = (v: string) => {
+    const here = page?.slug && page.id !== landing?.id ? `/${page.slug}` : "";
+    nav(`${base}${v ? `/v/${v}` : ""}${here}`);
+  };
 
   return (
     <div className={`docs ${menu ? "menu-open" : ""}`}>
       <header className="docs-top">
         <button className="icon-btn docs-menu" onClick={() => setMenu(!menu)} aria-label="Pages">☰</button>
-        <Link to={`/${nb}`} className="brand"><img src="/racky.png" alt="" /> {book?.notebook.title ?? "Racky"}</Link>
+        <Link to={root || "/"} className="brand">
+          {site?.logo ? <span className="docs-logo">{site.logo}</span> : <img src="/racky.png" alt="" />} {siteTitle}
+        </Link>
+        {versions.length > 0 && (
+          <select className="docs-version" aria-label="Version" value={label ?? ""} onChange={(e) => pickVersion(e.target.value)}>
+            <option value="">Latest</option>
+            {versions.map((v) => <option key={v.label} value={v.label}>{v.label}</option>)}
+          </select>
+        )}
         <span className="grow" />
-        {status === "ready" && <Link to="/" className="btn small">Open Racky</Link>}
+        {book && <SiteSearch nb={nb} version={label} root={root} />}
+        {status === "ready" && !siteDomainSlug() && <Link to="/" className="btn small">Open Racky</Link>}
       </header>
       <aside className="docs-nav">
         {book?.notebook.description && <p className="muted small">{book.notebook.description}</p>}
         <nav>
           {book && nested(book.notes).map(({ n, depth }) => (
-            <Link key={n.id} to={`/${nb}/${n.slug}`} style={{ paddingLeft: 12 + depth * 14 }} className={`side-link ${(page?.slug ?? "") === n.slug ? "active" : ""}`}>{n.title}</Link>
+            <Link key={n.id} to={`${root}/${n.slug}`} style={{ paddingLeft: 12 + depth * 14 }} className={`side-link ${(page?.slug ?? "") === n.slug ? "active" : ""}`}>{n.title}</Link>
           ))}
         </nav>
       </aside>
       <main className="docs-main">
+        {label && book?.version && (
+          <div className="docs-old">
+            You're reading <b>{label}</b>, published {timeAgo(book.version.createdAt)}.{" "}
+            <Link to={`${base}${page && page.id !== landing?.id ? `/${page.slug}` : ""}` || "/"}>Go to the latest</Link>
+            {book.version.notes && <div className="muted small">{book.version.notes}</div>}
+          </div>
+        )}
         {page ? (
           <article>
             <Markdown wikiHref={(t) => {
               const low = t.toLowerCase().replace(/^[^/]+\//, "");
               const hit = book?.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low));
-              return `/${nb}/${hit ? hit.slug : slugify(low)}`;
+              return `${root}/${hit ? hit.slug : slugify(low)}`;
             }}>{stripTitle(page.content ?? "", page.title)}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
@@ -82,6 +124,7 @@ export function PublicPage() {
         ) : (
           <p className="muted">Loading…</p>
         )}
+        {site?.footer && <footer className="docs-footer"><Markdown>{site.footer}</Markdown></footer>}
       </main>
       <aside className="docs-toc">
         {toc.length > 1 && (
@@ -91,6 +134,59 @@ export function PublicPage() {
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+/** Search box for a public site. "/" focuses it, like most doc sites. */
+function SiteSearch({ nb, version, root }: { nb: string; version?: string; root: string }) {
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<{ slug: string; title: string; snippet: string }[] | null>(null);
+  const [sel, setSel] = useState(0);
+  const ref = useRef<HTMLInputElement>(null);
+  const nav = useNavigate();
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) { e.preventDefault(); ref.current?.focus(); }
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
+  useEffect(() => {
+    if (!q.trim()) { setHits(null); return; }
+    const t = setTimeout(() => api.publicSearch(nb, q, version).then((r) => { setHits(r.results); setSel(0); }).catch(() => setHits([])), 150);
+    return () => clearTimeout(t);
+  }, [q, nb, version]);
+  const go = (slug: string) => { setQ(""); setHits(null); ref.current?.blur(); nav(`${root}/${slug}`); };
+  return (
+    <div className="docs-search">
+      <input
+        ref={ref}
+        type="search"
+        placeholder="Search  /"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (!hits?.length) return;
+          if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(hits.length - 1, s + 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
+          if (e.key === "Enter") go(hits[sel]!.slug);
+          if (e.key === "Escape") { setQ(""); setHits(null); }
+        }}
+        onBlur={() => setTimeout(() => setHits(null), 150)}
+      />
+      {hits && (
+        <div className="docs-hits card">
+          {hits.length === 0 && <div className="muted small pad">Nothing found</div>}
+          {hits.map((h, i) => (
+            <button key={h.slug} className={i === sel ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => go(h.slug)}>
+              <b>{h.title}</b>
+              <span className="muted small">{h.snippet}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -108,7 +204,7 @@ function NotFound() {
         <img src="/racky.png" alt="" className="signin-logo" />
         <h1>Page not found</h1>
         <p className="muted">This page doesn't exist or isn't public.</p>
-        <Link to="/" className="btn wide">Go to Racky</Link>
+        <Link to="/" className="btn wide">{siteDomainSlug() ? "Go to the home page" : "Go to Racky"}</Link>
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import type { Ctx } from "./context.js";
 import { notFound } from "../util.js";
 import { notebookView, type NotebookRow } from "./notebooks.js";
 import { noteView, type NoteRow } from "./notes.js";
+import { publicSiteInfo } from "./sites.js";
 
 /**
  * Anonymous read access for public pages such as notes.sgiu.net/<notebook>/<note>.
@@ -22,7 +23,7 @@ export function publicNotebook(ctx: Ctx, slug: string) {
     )
     .all(nb.id) as NoteRow[];
   const { ownerId: _o, seq: _s, deletedAt: _d, ...pub } = notebookView(nb);
-  return { notebook: pub, notes: notes.map((n) => publicNote(ctx, n, false)) };
+  return { notebook: pub, notes: notes.map((n) => publicNote(ctx, n, false)), ...publicSiteInfo(ctx, nb.id) };
 }
 
 export function publicNoteBySlug(ctx: Ctx, nbSlug: string, noteSlug: string) {
@@ -32,7 +33,9 @@ export function publicNoteBySlug(ctx: Ctx, nbSlug: string, noteSlug: string) {
     .prepare("SELECT * FROM notes WHERE notebook_id = ? AND (slug = ? OR id = ?) AND deleted_at IS NULL")
     .get(nb.id, noteSlug, noteSlug) as NoteRow | undefined;
   if (!n || !isPublic(nb, n)) throw notFound("page");
-  return { notebook: { slug: nb.slug, title: nb.title }, note: publicNote(ctx, n, true) };
+  // A page marked public inside a private notebook gets the site's look but no version list.
+  const { site } = publicSiteInfo(ctx, nb.id);
+  return { notebook: { slug: nb.slug, title: nb.title }, note: publicNote(ctx, n, true), site };
 }
 
 export function isPublic(nb: Pick<NotebookRow, "visibility">, n: Pick<NoteRow, "visibility" | "deleted_at">) {

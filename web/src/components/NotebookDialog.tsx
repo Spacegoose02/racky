@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
 import { Icon } from "./Icon";
 import { People } from "./People";
+import { SiteSettings } from "./SiteSettings";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -99,6 +100,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
             />
           </div>
         )}
+        {notebook && notebook.visibility === "public" && visibility === "public" && <SiteSettings notebook={notebook} />}
         {notebook && (
           <div className="transfer">
             <span className="muted small">Markdown files, a zip of them, or an Obsidian vault. For OneNote, use Settings, Import from OneNote.</span>

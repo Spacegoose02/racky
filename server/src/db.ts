@@ -291,6 +291,40 @@ const MIGRATIONS: string[] = [
   );
   CREATE VIRTUAL TABLE attachment_fts USING fts5(attachment_id UNINDEXED, filename, body, tokenize = 'unicode61 remove_diacritics 2');
   `,
+  // 12: doc sites: how a public notebook looks as a site, its own domain, and frozen versions
+  `
+  CREATE TABLE notebook_sites (
+    notebook_id TEXT PRIMARY KEY REFERENCES notebooks(id) ON DELETE CASCADE,
+    title TEXT,
+    logo TEXT,
+    theme TEXT,
+    domain TEXT UNIQUE COLLATE NOCASE,
+    home_note_id TEXT REFERENCES notes(id) ON DELETE SET NULL,
+    footer TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE site_versions (
+    id TEXT PRIMARY KEY,
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    label TEXT NOT NULL COLLATE NOCASE,
+    notes TEXT NOT NULL DEFAULT '',
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (notebook_id, label)
+  );
+  CREATE TABLE site_version_pages (
+    version_id TEXT NOT NULL REFERENCES site_versions(id) ON DELETE CASCADE,
+    note_id TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    parent_id TEXT,
+    position REAL,
+    pinned INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (version_id, note_id)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

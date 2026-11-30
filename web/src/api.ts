@@ -265,9 +265,22 @@ const net = {
     request<{ cards: RbCard[] }>("POST", `/notes/${noteId}/cards`, b).then((r) => r.cards),
   unlinkCard: (noteId: string, cardId: string) => request<void>("DELETE", `/notes/${noteId}/cards/${encodeURIComponent(cardId)}`),
 
-  publicNotebook: (slug: string) => request<{ notebook: Notebook; notes: Note[] }>("GET", `/public/${encodeURIComponent(slug)}`),
-  publicNote: (nb: string, note: string) =>
-    request<{ notebook: { slug: string; title: string }; note: Note }>("GET", `/public/${encodeURIComponent(nb)}/${encodeURIComponent(note)}`),
+  publicNotebook: (slug: string, version?: string) =>
+    request<PublicSite>("GET", `/public/${encodeURIComponent(slug)}${version ? `/v/${encodeURIComponent(version)}` : ""}`),
+  publicNote: (nb: string, note: string, version?: string) =>
+    request<{ notebook: { slug: string; title: string }; note: Note; site?: Site; version?: SiteVersion }>(
+      "GET",
+      `/public/${encodeURIComponent(nb)}${version ? `/v/${encodeURIComponent(version)}` : ""}/${encodeURIComponent(note)}`,
+    ),
+  publicSearch: (nb: string, q: string, version?: string) =>
+    request<{ results: { slug: string; title: string; snippet: string }[] }>("GET", `/public/${encodeURIComponent(nb)}/search${qs({ q, v: version })}`),
+  site: (nb: string) => request<{ site: Site; versions: SiteVersion[] }>("GET", `/notebooks/${encodeURIComponent(nb)}/site`),
+  updateSite: (nb: string, patch: Partial<Site>) =>
+    request<{ site: Site; versions: SiteVersion[] }>("PATCH", `/notebooks/${encodeURIComponent(nb)}/site`, patch),
+  publishVersion: (nb: string, label: string, notes?: string) =>
+    request<SiteVersion>("POST", `/notebooks/${encodeURIComponent(nb)}/versions`, { label, notes }),
+  deleteVersion: (nb: string, label: string) =>
+    request<void>("DELETE", `/notebooks/${encodeURIComponent(nb)}/versions/${encodeURIComponent(label)}`),
 };
 
 /** True when this device keeps an offline copy (always in the apps; opt-in in a browser). */
@@ -378,3 +391,15 @@ export function timeAgo(iso: string) {
   if (s < 86400 * 7) return `${Math.floor(s / 86400)}d ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+export type SiteTheme = "visitor" | "forest" | "paper" | "dark" | "nuclear" | "storms" | "tropical" | "laser";
+export interface Site {
+  title: string | null;
+  logo: string | null;
+  theme: SiteTheme;
+  domain?: string | null;
+  homeNoteId: string | null;
+  footer: string | null;
+}
+export interface SiteVersion { id?: string; label: string; notes?: string; createdAt: string; pages?: number }
+export interface PublicSite { notebook: Notebook; notes: Note[]; site: Site; versions: SiteVersion[]; version?: SiteVersion }
