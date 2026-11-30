@@ -9,7 +9,8 @@ const DRAFT_KEY = "racky.draft";
 /** Quick capture box at the top of the stream, Memos-style. Ctrl/Cmd+Enter saves. */
 export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: string; defaultTag?: string; onCreated: (n: Note) => void }) {
   const { notebooks, toast, refresh } = useStore();
-  const writable = notebooks.filter((n) => n.role !== "viewer");
+  // Your own notebooks first, then shared ones you can write to.
+  const writable = [...notebooks.filter((n) => n.role === "owner"), ...notebooks.filter((n) => n.role === "editor")];
   const [text, setText] = useState(() => localStorage.getItem(DRAFT_KEY) ?? (defaultTag ? `#${defaultTag} ` : ""));
   const remembered = localStorage.getItem("racky.lastNotebook");
   const [nb, setNb] = useState(notebookId ?? writable.find((n) => n.id === remembered)?.id ?? writable[0]?.id ?? "");
@@ -64,7 +65,7 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
         <button className={`icon-btn ${pinned ? "on" : ""}`} title="Pin" onClick={() => setPinned(!pinned)}><Icon name="pin" /></button>
         {!notebookId && (
           <select value={nb} onChange={(e) => { setNb(e.target.value); localStorage.setItem("racky.lastNotebook", e.target.value); }} title="Notebook">
-            {writable.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+            {writable.map((n) => <option key={n.id} value={n.id}>{n.title}{n.role === "editor" ? " (shared)" : ""}</option>)}
           </select>
         )}
         <span className="muted small grow">{uploading ? `Uploading ${uploading}…` : dragging ? "Drop to attach" : ""}</span>

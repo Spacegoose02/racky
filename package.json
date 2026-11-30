@@ -1,7 +1,7 @@
 {
   "name": "racky",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Racky - self-hosted notebook, memos and knowledge base",
   "workspaces": [
     "server",
@@ -12,7 +12,9 @@
     "dev:web": "npm run dev -w web",
     "build": "npm run build -w web && npm run build -w server",
     "test": "npm test -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w web"
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "build:web": "npm run build -w web",
+    "app": "npm --prefix app run dev"
   },
   "engines": {
     "node": ">=22"

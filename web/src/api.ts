@@ -1,6 +1,12 @@
 // Thin client for the Racky server API. Same origin in the browser; the Tauri apps
 // will set a server URL and an API token (stored in localStorage here).
 
+import { isApp } from "./platform";
+import {
+  createLocal, deleteLocal, isNetworkError, markOffline, markOnline, offlineRead, remember, rememberNotebooks, saveMe,
+  startSync, syncNow, updateLocal, clearOffline, type Net,
+} from "./offline";
+
 export interface User { id: string; username: string; email: string | null; displayName: string | null; isAdmin: boolean }
 export type Visibility = "private" | "shared" | "public";
 export interface Notebook {
@@ -13,6 +19,15 @@ export interface Note {
   tags: string[]; pinned: boolean; kind: NoteKind; visibility: "inherit" | "private" | "public";
   version: number; authorId: string; updatedBy: string | null; createdAt: string; updatedAt: string; deletedAt: string | null;
   snippet?: string;
+  /** From GET /notes/:id: your access to this note. */
+  access?: "owner" | "editor" | "viewer";
+}
+export interface Person { id: string; username: string; displayName: string | null }
+export type ShareRole = "viewer" | "editor";
+export interface Member extends Person { role: ShareRole }
+export interface Account {
+  id: string; username: string; displayName: string | null; email: string | null; isAdmin: boolean; disabled: boolean;
+  hasPassword: boolean; proxyUsername: string | null; createdAt: string; lastSeenAt: string | null;
 }
 export interface Revision { version: number; title: string; content?: string; size?: number; editedBy: string | null; source: string; conflict: boolean; createdAt: string }
 export interface Attachment { id: string; noteId: string | null; filename: string; mime: string; size: number; url: string; createdAt: string }
@@ -40,7 +55,11 @@ export const auth = {
   get token() { return localStorage.getItem(TOKEN_KEY); },
   set token(v: string | null) { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); },
   get server() { return (localStorage.getItem(SERVER_KEY) ?? "").replace(/\/$/, ""); },
+  set server(v: string) { v ? localStorage.setItem(SERVER_KEY, v.trim().replace(/\/+$/, "")) : localStorage.removeItem(SERVER_KEY); },
 };
+
+/** The Racky server's web address (the page's own origin in a browser, the configured server in the apps). */
+export const serverOrigin = () => auth.server || location.origin;
 
 export const apiUrl = (path: string) => auth.server + path;
 
@@ -69,10 +88,12 @@ const qs = (o: Record<string, string | number | boolean | undefined | null>) => 
   return s ? "?" + s : "";
 };
 
-export const api = {
+const net = {
   me: () => request<{ user: User; via: string; scope: string }>("GET", "/me"),
   authInfo: () => request<{ passwordLogin: boolean; proxyLogin: boolean }>("GET", "/auth"),
   login: (username: string, password: string) => request<{ user: User }>("POST", "/login", { username, password }),
+  loginApp: (username: string, password: string, device: string) =>
+    request<{ user: User; token: string }>("POST", "/login/app", { username, password, device }),
   logout: () => request<void>("POST", "/logout"),
 
   notebooks: () => request<{ notebooks: Notebook[] }>("GET", "/notebooks").then((r) => r.notebooks),
@@ -81,7 +102,7 @@ export const api = {
   updateNotebook: (id: string, b: Partial<Notebook>) => request<Notebook>("PATCH", `/notebooks/${id}`, b),
   deleteNotebook: (id: string) => request<void>("DELETE", `/notebooks/${id}`),
 
-  notes: (f: { notebook?: string; tag?: string; pinned?: boolean; kind?: string; trash?: boolean; limit?: number; before?: string; full?: boolean }) =>
+  notes: (f: { notebook?: string; tag?: string; pinned?: boolean; kind?: string; trash?: boolean; limit?: number; before?: string; full?: boolean; shared?: boolean }) =>
     request<{ notes: Note[]; nextCursor: string | null }>("GET", "/notes" + qs(f)),
   note: (id: string) => request<Note>("GET", `/notes/${id}`),
   createNote: (b: { notebookId: string; content: string; title?: string; kind?: NoteKind; pinned?: boolean; visibility?: Note["visibility"] }) =>
@@ -104,6 +125,26 @@ export const api = {
 
   search: (q: string, notebook?: string) => request<{ results: Note[] }>("GET", "/search" + qs({ q, notebook })).then((r) => r.results),
   tags: () => request<{ tags: { tag: string; count: number }[] }>("GET", "/tags").then((r) => r.tags),
+
+  account: () => request<Account>("GET", "/me/account"),
+  changePassword: (password: string, current?: string) => request<void>("PUT", "/me/password", { password, current }),
+  linkTinyauth: (username: string, password: string) => request<Account>("POST", "/me/link", { username, password }),
+  people: () => request<{ users: Person[] }>("GET", "/users").then((r) => r.users),
+  adminUsers: () => request<{ users: Account[] }>("GET", "/admin/users").then((r) => r.users),
+  adminCreateUser: (b: { username: string; password?: string; displayName?: string; email?: string; isAdmin?: boolean; proxyUsername?: string }) =>
+    request<Account>("POST", "/admin/users", b),
+  adminUpdateUser: (id: string, b: Partial<{ username: string; password: string; displayName: string | null; email: string | null; isAdmin: boolean; disabled: boolean; proxyUsername: string | null }>) =>
+    request<Account>("PATCH", `/admin/users/${id}`, b),
+  adminMerge: (id: string, intoId: string) => request<Account>("POST", `/admin/users/${id}/merge`, { intoId }),
+
+  members: (notebookId: string) => request<{ owner: Person; members: Member[] }>("GET", `/notebooks/${notebookId}/members`),
+  setMember: (notebookId: string, userId: string, role: ShareRole) =>
+    request<{ owner: Person; members: Member[] }>("PUT", `/notebooks/${notebookId}/members/${userId}`, { role }),
+  removeMember: (notebookId: string, userId: string) => request<void>("DELETE", `/notebooks/${notebookId}/members/${userId}`),
+  noteShares: (noteId: string) => request<{ shares: Member[] }>("GET", `/notes/${noteId}/shares`).then((r) => r.shares),
+  setNoteShare: (noteId: string, userId: string, role: ShareRole) =>
+    request<{ shares: Member[] }>("PUT", `/notes/${noteId}/shares/${userId}`, { role }).then((r) => r.shares),
+  removeNoteShare: (noteId: string, userId: string) => request<void>("DELETE", `/notes/${noteId}/shares/${userId}`),
 
   tokens: () => request<{ tokens: Token[] }>("GET", "/tokens").then((r) => r.tokens),
   createToken: (name: string, scope: "read" | "write") => request<Token>("POST", "/tokens", { name, scope }),
@@ -146,6 +187,68 @@ export const api = {
   publicNotebook: (slug: string) => request<{ notebook: Notebook; notes: Note[] }>("GET", `/public/${encodeURIComponent(slug)}`),
   publicNote: (nb: string, note: string) =>
     request<{ notebook: { slug: string; title: string }; note: Note }>("GET", `/public/${encodeURIComponent(nb)}/${encodeURIComponent(note)}`),
+};
+
+/** True when this device keeps an offline copy (always in the apps; opt-in in a browser). */
+export const offlineEnabled = isApp || localStorage.getItem("racky.offline") === "1";
+
+const syncNet: Net = {
+  sync: (since) => request("GET", "/sync" + qs({ since, limit: 500 }), undefined, { headers: { "X-Racky-Source": "sync" } }),
+  createNote: (b) => request<Note>("POST", "/notes", b, { headers: { "X-Racky-Source": "sync" } }),
+  updateNote: (id, b) => request<{ note: Note; conflict: boolean }>("PATCH", `/notes/${id}`, b, { headers: { "X-Racky-Source": "sync" } }),
+  deleteNote: (id) => request<void>("DELETE", `/notes/${id}`),
+  untrash: (id) => request<Note>("POST", `/notes/${id}/untrash`),
+};
+export const startOfflineSync = () => (offlineEnabled ? startSync(syncNet) : () => {});
+export const syncOfflineNow = () => syncNow(syncNet);
+
+/** Try the server; if it can't be reached, answer from the offline copy. */
+async function orLocal<T>(online: () => Promise<T>, offline: () => Promise<T | undefined>, keep?: (v: T) => Promise<void>): Promise<T> {
+  try {
+    const v = await online();
+    markOnline();
+    if (keep) await keep(v).catch(() => {});
+    return v;
+  } catch (e) {
+    if (!offlineEnabled || !isNetworkError(e)) throw e;
+    markOffline();
+    const v = await offline();
+    if (v === undefined) throw new ApiError(0, "offline", "You're offline and this isn't saved on this device yet.");
+    return v;
+  }
+}
+
+/** Sign this device out: forget the token, the server address (apps keep it) and the offline copy. */
+export async function signOutDevice() {
+  if (auth.token) {
+    // Apps made their own token at sign-in; revoke it so it doesn't linger in Settings.
+    try {
+      const me = await net.tokens();
+      const mine = me.find((t) => !t.revokedAt && auth.token!.startsWith(t.prefix) && t.name.startsWith("App: "));
+      if (mine) await net.revokeToken(mine.id);
+    } catch { /* offline: the token can be revoked in Settings later */ }
+  }
+  auth.token = null;
+  if (offlineEnabled) await clearOffline().catch(() => {});
+  try { await net.logout(); } catch { /* no session */ }
+}
+
+let myId = "";
+export const api = {
+  ...net,
+  me: () => orLocal(net.me, offlineRead.me, async (m) => { myId = m.user.id; if (offlineEnabled) await saveMe(m); }),
+  notebooks: () => orLocal(net.notebooks, offlineRead.notebooks, offlineEnabled ? rememberNotebooks : undefined),
+  notes: (f: Parameters<typeof net.notes>[0]) => orLocal(() => net.notes(f), () => offlineRead.notes(f)),
+  note: (id: string) => orLocal(() => net.note(id), () => offlineRead.note(id), offlineEnabled ? (n) => remember([n]) : undefined),
+  tags: () => orLocal(net.tags, offlineRead.tags),
+  search: (q: string, notebook?: string) => orLocal(() => net.search(q, notebook), () => offlineRead.search(q, notebook)),
+  createNote: (b: Parameters<typeof net.createNote>[0]) =>
+    orLocal(() => net.createNote(b), async () => { const n = await createLocal(b, myId); void syncOfflineNow(); return n; }, offlineEnabled ? (n) => remember([n]) : undefined),
+  updateNote: (id: string, b: Parameters<typeof net.updateNote>[1]) =>
+    orLocal(() => net.updateNote(id, b), async () => ({ note: await updateLocal(id, b), conflict: false }), offlineEnabled ? (r) => remember([r.note]) : undefined),
+  deleteNote: (id: string) => orLocal(() => net.deleteNote(id), async () => { await deleteLocal(id); }),
+  untrash: (id: string) =>
+    orLocal(() => net.untrash(id), async () => { await deleteLocal(id, true); return offlineRead.note(id); }),
 };
 
 /** Markdown to insert for an uploaded file. */

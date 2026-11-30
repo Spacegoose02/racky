@@ -15,6 +15,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
   const { notebooks, toast } = useStore();
   const tag = params.get("tag") ?? undefined;
   const pinned = params.get("pinned") ? true : undefined;
+  const shared = params.get("shared") ? true : undefined;
   const nb = slug ? notebooks.find((n) => n.slug === slug) : undefined;
   const [notes, setNotes] = useState<Note[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
       if (slug && !nb) return;
       setLoading(true);
       try {
-        const r = await api.notes({ notebook: nb?.id, tag, pinned, trash, before, full: true, limit: 40 });
+        const r = await api.notes({ notebook: nb?.id, tag, pinned, trash, shared, before, full: true, limit: 40 });
         setNotes((prev) => (before ? [...prev, ...r.notes] : r.notes));
         setCursor(r.nextCursor);
       } catch (e) {
@@ -35,14 +36,20 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         setLoading(false);
       }
     },
-    [nb, slug, tag, pinned, trash, toast],
+    [nb, slug, tag, pinned, shared, trash, toast],
   );
 
   useEffect(() => { load(); }, [load]);
+  // Apps: show what the background sync brought in.
+  useEffect(() => {
+    const on = () => { if (!cursor) load(); };
+    window.addEventListener("racky:synced", on);
+    return () => window.removeEventListener("racky:synced", on);
+  }, [load, cursor]);
 
   if (slug && !nb && notebooks.length) return <div className="page"><p className="muted">Notebook not found.</p></div>;
 
-  const title = trash ? "Trash" : nb ? nb.title : tag ? `#${tag}` : pinned ? "Pinned" : "All notes";
+  const title = trash ? "Trash" : nb ? nb.title : tag ? `#${tag}` : pinned ? "Pinned" : shared ? "Shared with me" : "All notes";
   // Pinned notes stay on top; the rest are grouped by day, like a timeline.
   const pinnedNotes = trash ? [] : notes.filter((n) => n.pinned);
   const rest = trash ? notes : notes.filter((n) => !n.pinned);
@@ -69,7 +76,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
-      {!trash && !pinned && (nb?.role !== "viewer") && (
+      {!trash && !pinned && !shared && (nb?.role !== "viewer") && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}
       {pinnedNotes.map((n) => <NoteCard key={n.id} note={n} onChange={onChange(n.id)} />)}

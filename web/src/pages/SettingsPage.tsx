@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, auth, timeAgo, type Token } from "../api";
+import { api, auth, serverOrigin, signOutDevice, timeAgo, type Token } from "../api";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
+import { UserAdmin, YourAccount } from "../components/Accounts";
 
 export function SettingsPage() {
   const { me, via, toast } = useStore();
@@ -23,7 +24,7 @@ export function SettingsPage() {
     } catch (e) { toast((e as Error).message); }
   };
 
-  const origin = location.origin;
+  const origin = serverOrigin();
   return (
     <div className="page narrow">
       <div className="page-head"><h1>Settings</h1></div>
@@ -32,12 +33,15 @@ export function SettingsPage() {
         <h2>Account</h2>
         <p>{me?.displayName || me?.username} {me?.email && <span className="muted">· {me.email}</span>} {me?.isAdmin && <span className="chip small">admin</span>}</p>
         {via === "session" && (
-          <p className="muted small">Signed in with the Racky password. <button className="link-btn" onClick={async () => { await api.logout(); location.reload(); }}>Sign out</button></p>
+          <p className="muted small">Signed in with your Racky password. <button className="link-btn" onClick={async () => { await api.logout(); location.reload(); }}>Sign out</button></p>
         )}
         {auth.token && (
-          <p className="muted small">Signed in with an API token on this device. <button className="link-btn" onClick={() => { auth.token = null; location.reload(); }}>Sign out</button></p>
+          <p className="muted small">Signed in with an API token on this device. <button className="link-btn" onClick={async () => { await signOutDevice(); location.reload(); }}>Sign out</button></p>
         )}
       </section>
+
+      <YourAccount />
+      {me?.isAdmin && <UserAdmin />}
 
       <section className="card pad">
         <h2><Icon name="key" /> API tokens</h2>

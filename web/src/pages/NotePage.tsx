@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RaccboardCards } from "../components/RaccboardCards";
+import { People } from "../components/People";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, formatBytes, timeAgo, type Attachment, type Note, type Revision } from "../api";
+import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type Member, type Note, type Revision } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
@@ -28,7 +29,8 @@ export function NotePage() {
   noteRef.current = note;
 
   const nb = note ? notebooks.find((n) => n.id === note.notebookId) : undefined;
-  const readOnly = !nb || nb.role === "viewer";
+  // Notes shared directly with you come with their own access; otherwise the notebook decides.
+  const readOnly = note?.access ? note.access === "viewer" : !nb || nb.role === "viewer";
 
   useEffect(() => {
     setNote(null);
@@ -152,7 +154,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
   const [files, setFiles] = useState<Attachment[]>([]);
   const nb = notebooks.find((n) => n.id === note.notebookId);
   const isPublic = note.visibility === "public" || (note.visibility === "inherit" && nb?.visibility === "public");
-  const publicUrl = nb ? `${location.origin}/${nb.slug}/${note.slug}` : "";
+  const publicUrl = nb ? `${serverOrigin()}/${nb.slug}/${note.slug}` : "";
 
   useEffect(() => { api.attachments(note.id).then(setFiles).catch(() => {}); }, [note.id, note.version]);
 
@@ -160,7 +162,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
     <aside className="side-panel">
       <h3>Details</h3>
       <label>Notebook
-        <select disabled={readOnly} value={note.notebookId} onChange={(e) => onPatch({ notebookId: e.target.value })}>
+        <select disabled={readOnly || !nb} value={note.notebookId} onChange={(e) => onPatch({ notebookId: e.target.value })}>
           {notebooks.filter((n) => n.role !== "viewer" || n.id === note.notebookId).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
         </select>
       </label>
@@ -191,6 +193,8 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
       <p className="muted small">Version {note.version} · edited {timeAgo(note.updatedAt)}<br />Created {new Date(note.createdAt).toLocaleString()}</p>
       {note.tags.length > 0 && <div className="tag-list">{note.tags.map((t) => <Link key={t} to={`/?tag=${encodeURIComponent(t)}`} className="tag">#{t}</Link>)}</div>}
 
+      <NoteSharing note={note} />
+
       <RaccboardCards noteId={note.id} readOnly={readOnly} />
 
       <h3>Attachments</h3>
@@ -198,7 +202,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
       <ul className="files">
         {files.map((f) => (
           <li key={f.id}>
-            <a href={f.url + "?download"} title={f.filename}><Icon name="download" size={14} /> <span className="ellipsis">{f.filename}</span></a>
+            <a href={fileUrl(f.url) + "?download"} title={f.filename}><Icon name="download" size={14} /> <span className="ellipsis">{f.filename}</span></a>
             <span className="muted small">{formatBytes(f.size)}</span>
             {!readOnly && <button className="icon-btn" title="Delete file" onClick={async () => { if (confirm(`Delete ${f.filename}?`)) { await api.deleteAttachment(f.id); setFiles(files.filter((x) => x.id !== f.id)); } }}><Icon name="x" size={14} /></button>}
           </li>
@@ -243,5 +247,27 @@ function HistoryPanel({ note, readOnly, onRestored }: { note: Note; readOnly: bo
         </div>
       )}
     </aside>
+  );
+}
+
+/** Share this one note with people (the notebook's owner or the note's author can). */
+function NoteSharing({ note }: { note: Note }) {
+  const { me, notebooks } = useStore();
+  const [shares, setShares] = useState<Member[]>([]);
+  const nb = notebooks.find((n) => n.id === note.notebookId);
+  const canManage = nb?.role === "owner" || (note.authorId === me?.id && !!nb && nb.role !== "viewer");
+  useEffect(() => { api.noteShares(note.id).then(setShares).catch(() => {}); }, [note.id]);
+  if (!canManage && !shares.length) return null;
+  return (
+    <>
+      <h3>Shared with</h3>
+      <People
+        members={shares}
+        canManage={canManage}
+        exclude={me ? [me.id] : []}
+        onSet={async (id, role) => setShares(await api.setNoteShare(note.id, id, role))}
+        onRemove={async (id) => { await api.removeNoteShare(note.id, id); setShares((s) => s.filter((x) => x.id !== id)); }}
+      />
+    </>
   );
 }

@@ -20,7 +20,9 @@ import * as SRC from "./services/sources.js";
 import * as RB from "./services/raccboard.js";
 import { exportNotebook, importIntoNotebook } from "./services/transfer.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { SESSION_COOKIE, checkLogin, createSession, endSession } from "./services/sessions.js";
+import { SESSION_COOKIE, createSession, endSession } from "./services/sessions.js";
+import * as ACC from "./services/accounts.js";
+import * as SH from "./services/sharing.js";
 
 export { VERSION };
 
@@ -40,6 +42,7 @@ const qBool = (v: string | undefined) => (v === undefined ? undefined : v === "t
 
 export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
+  ACC.bootstrapAdmin(ctx);
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);
@@ -47,26 +50,55 @@ export function createApp(ctx: Ctx) {
     return c.json({ error: "internal", message: "internal server error" }, 500);
   });
 
+  // The desktop and Android apps call the API from their own origin with an API token
+  // (never cookies), so only those origins get CORS.
+  const APP_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"]);
+  app.use("*", async (c, next) => {
+    const origin = c.req.header("origin");
+    if (!origin || !APP_ORIGINS.has(origin)) return next();
+    const h = {
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Racky-Source",
+      "Access-Control-Expose-Headers": "Content-Disposition",
+      "Access-Control-Max-Age": "86400",
+      Vary: "Origin",
+    };
+    if (c.req.method === "OPTIONS") return c.body(null, 204, h);
+    await next();
+    for (const [k, v] of Object.entries(h)) c.res.headers.set(k, v);
+  });
+
   app.use("*", identify(ctx));
 
   app.get("/api/health", (c) => c.json({ ok: true, version: VERSION }));
 
   // ---- Built-in sign-in (only when RACKY_ADMIN_PASSWORD is set) ----
-  app.get("/api/auth", (c) => c.json({ passwordLogin: !!ctx.config.loginPassword, proxyLogin: ctx.config.trustProxyHeaders }));
+  app.get("/api/auth", (c) => c.json({ passwordLogin: ACC.anyPasswords(ctx), proxyLogin: ctx.config.trustProxyHeaders }));
   const failures = new Map<string, { n: number; until: number }>();
-  app.post("/api/login", async (c) => {
-    if (!ctx.config.loginPassword) throw new HttpError(404, "not_found", "password sign-in is turned off");
+  const passwordLogin = async (c: Context<Env>) => {
+    if (!ACC.anyPasswords(ctx)) throw new HttpError(404, "not_found", "no accounts have passwords yet");
     const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
     const f = failures.get(ip);
     if (f && f.until > Date.now()) throw new HttpError(429, "slow_down", "too many attempts, wait a minute");
-    const body = await json(c.req.raw, z.object({ username: z.string().max(200), password: z.string().max(500) }));
-    const user = checkLogin(ctx, body.username, body.password);
+    const body = await json(c.req.raw, z.object({ username: z.string().max(200), password: z.string().max(500), device: z.string().max(100).optional() }));
+    const user = ACC.checkPassword(ctx, body.username, body.password);
     if (!user) {
       const n = (f?.n ?? 0) + 1;
       failures.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
       throw new HttpError(401, "unauthorized", "wrong username or password");
     }
     failures.delete(ip);
+    return { user, device: body.device };
+  };
+  /** Apps sign in with the password once and keep an API token (revocable in Settings). */
+  app.post("/api/login/app", async (c) => {
+    const { user, device } = await passwordLogin(c);
+    const t = createToken(ctx, user.id, `App: ${device?.trim() || "device"}`, "write");
+    return c.json({ user: publicUser(user), token: t.token }, 201);
+  });
+  app.post("/api/login", async (c) => {
+    const { user } = await passwordLogin(c);
     const s = createSession(ctx, user.id);
     setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: s.maxAge, secure: ctx.config.secureCookies });
     return c.json({ user: publicUser(user) });
@@ -115,6 +147,48 @@ export function createApp(ctx: Ctx) {
   const actor = (c: { get: (k: "actor") => unknown }) => c.get("actor") as NonNullable<Env["Variables"]["actor"]>;
 
   api.get("/me", (c) => c.json({ user: publicUser(actor(c).user), via: actor(c).via, scope: actor(c).scope }));
+
+  // Your account: password, Tinyauth link, people you can share with.
+  api.get("/me/account", (c) => c.json(ACC.accountView(actor(c).user)));
+  api.put("/me/password", async (c) => {
+    ACC.changeOwnPassword(ctx, actor(c), await json(c.req.raw, ACC.PasswordChange));
+    return c.body(null, 204);
+  });
+  api.post("/me/link", async (c) => {
+    if (actor(c).via !== "proxy") throw new HttpError(400, "bad_request", "open Racky through Tinyauth to link that sign-in");
+    const name = c.req.header(ctx.config.proxyUserHeader)!.trim();
+    return c.json(ACC.linkToAccount(ctx, actor(c), name, await json(c.req.raw, ACC.LinkInput)));
+  });
+  api.get("/users", (c) => c.json({ users: ACC.directory(ctx) }));
+
+  // Admin: user management (create, edit, disable, reset password, link Tinyauth, merge)
+  api.get("/admin/users", (c) => c.json({ users: ACC.listAccounts(ctx, actor(c)) }));
+  api.post("/admin/users", async (c) => c.json(ACC.adminCreateAccount(ctx, actor(c), await json(c.req.raw, ACC.AccountCreate)), 201));
+  api.patch("/admin/users/:id", async (c) => c.json(ACC.adminUpdateAccount(ctx, actor(c), c.req.param("id"), await json(c.req.raw, ACC.AccountUpdate))));
+  api.post("/admin/users/:id/merge", async (c) => {
+    const { intoId } = await json(c.req.raw, ACC.MergeInput);
+    return c.json(ACC.adminMerge(ctx, actor(c), c.req.param("id"), intoId));
+  });
+
+  // Sharing with other users
+  api.get("/notebooks/:id/members", (c) => c.json(SH.notebookMembers(ctx, actor(c), c.req.param("id"))));
+  api.put("/notebooks/:id/members/:userId", async (c) => {
+    const { role } = await json(c.req.raw, SH.ShareInput);
+    return c.json(SH.setNotebookMember(ctx, actor(c), c.req.param("id"), c.req.param("userId"), role));
+  });
+  api.delete("/notebooks/:id/members/:userId", (c) => {
+    SH.removeNotebookMember(ctx, actor(c), c.req.param("id"), c.req.param("userId"));
+    return c.body(null, 204);
+  });
+  api.get("/notes/:id/shares", (c) => c.json({ shares: SH.noteShares(ctx, actor(c), c.req.param("id")) }));
+  api.put("/notes/:id/shares/:userId", async (c) => {
+    const { role } = await json(c.req.raw, SH.ShareInput);
+    return c.json({ shares: SH.setNoteShare(ctx, actor(c), c.req.param("id"), c.req.param("userId"), role) });
+  });
+  api.delete("/notes/:id/shares/:userId", (c) => {
+    SH.removeNoteShare(ctx, actor(c), c.req.param("id"), c.req.param("userId"));
+    return c.body(null, 204);
+  });
 
   // API tokens, for apps, agents, MCP and scripts.
   api.get("/tokens", (c) => c.json({ tokens: listTokens(ctx, actor(c).user.id) }));
@@ -216,6 +290,7 @@ export function createApp(ctx: Ctx) {
         limit: q.limit ? Number(q.limit) : undefined,
         before: q.before,
         full: qBool(q.full),
+        sharedWithMe: qBool(q.shared),
       }),
     );
   });

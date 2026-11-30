@@ -3,6 +3,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 import { NotebookDialog } from "./NotebookDialog";
+import { syncOfflineNow } from "../api";
+import type { OfflineStatus } from "../offline";
 
 /** Builds a nested tag tree from flat tags like "work/racky". */
 function tagTree(tags: { tag: string; count: number }[]) {
@@ -23,7 +25,7 @@ function tagTree(tags: { tag: string; count: number }[]) {
 }
 
 export function Layout() {
-  const { me, notebooks, tags, toastMsg } = useStore();
+  const { me, notebooks, tags, toastMsg, sync } = useStore();
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [params] = useSearchParams();
@@ -73,14 +75,14 @@ export function Layout() {
           <input ref={searchRef} placeholder="Search  ( / )" defaultValue={loc.pathname === "/search" ? params.get("q") ?? "" : ""} key={loc.pathname} />
         </form>
         <nav>
-          <NavLink to="/" end className={({ isActive }) => `side-link ${isActive && !activeTag && !params.get("pinned") ? "active" : ""}`}><Icon name="home" size={16} /> All notes</NavLink>
+          <NavLink to="/" end className={({ isActive }) => `side-link ${isActive && !activeTag && !params.get("pinned") && !params.get("shared") ? "active" : ""}`}><Icon name="home" size={16} /> All notes</NavLink>
           <NavLink to="/?pinned=true" className={() => `side-link ${params.get("pinned") ? "active" : ""}`}><Icon name="pin" size={16} /> Pinned</NavLink>
           <NavLink to="/trash" className="side-link"><Icon name="trash" size={16} /> Trash</NavLink>
           <NavLink to="/settings" className="side-link"><Icon name="gear" size={16} /> Settings</NavLink>
         </nav>
         <div className="side-head">Notebooks <button className="icon-btn" title="New notebook" onClick={() => setDialog(true)}><Icon name="plus" size={16} /></button></div>
         <nav>
-          {notebooks.map((n) => (
+          {notebooks.filter((n) => n.role === "owner").map((n) => (
             <NavLink key={n.id} to={`/nb/${n.slug}`} className="side-link">
               <Icon name="book" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
               {n.visibility === "public" && <Icon name="globe" size={13} className="muted" />}
@@ -88,14 +90,38 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        <div className="side-head">Shared with me</div>
+        <nav>
+          {notebooks.filter((n) => n.role !== "owner").map((n) => (
+            <NavLink key={n.id} to={`/nb/${n.slug}`} className="side-link">
+              <Icon name="users" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
+              {n.role === "viewer" && <span className="muted small">view</span>}
+            </NavLink>
+          ))}
+          <NavLink to="/?shared=1" className={() => `side-link ${params.get("shared") ? "active" : ""}`}><Icon name="link" size={16} /> Shared notes</NavLink>
+        </nav>
         {tags.length > 0 && <div className="side-head">Tags</div>}
         <nav className="tags">{renderTags(tagTree(tags))}</nav>
         <div className="grow" />
+        {sync && <SyncState s={sync} />}
         {me && <div className="side-foot muted small">Signed in as {me.displayName || me.username}</div>}
       </aside>
       <main className="main"><Outlet /></main>
       {dialog && <NotebookDialog onClose={() => setDialog(false)} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
     </div>
+  );
+}
+
+/** Apps: online/offline and unsent changes, at the bottom of the sidebar. */
+function SyncState({ s }: { s: OfflineStatus }) {
+  const label = !s.online
+    ? `Offline${s.pending ? ` · ${s.pending} change${s.pending === 1 ? "" : "s"} to send` : " · notes saved on this device"}`
+    : s.syncing ? "Syncing…" : s.pending ? `${s.pending} change${s.pending === 1 ? "" : "s"} to send` : s.lastSync ? "Synced" : "";
+  if (!label) return null;
+  return (
+    <button className={`sync-state ${s.online ? "" : "off"}`} title={s.error ?? (s.lastSync ? `Last sync ${new Date(s.lastSync).toLocaleTimeString()}` : "")} onClick={() => void syncOfflineNow()}>
+      <span className="dot" /> {label}
+    </button>
   );
 }

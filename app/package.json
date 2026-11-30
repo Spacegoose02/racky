@@ -1,0 +1,18 @@
+{
+  "name": "racky-app",
+  "private": true,
+  "version": "0.4.0",
+  "description": "Racky desktop (Windows, Linux) and Android app",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk",
+    "icons": "tauri icon ../web/public/racky.png --fit contain"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

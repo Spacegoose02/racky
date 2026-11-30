@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type Notebook, type Visibility } from "../api";
+import { api, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
 import { Icon } from "./Icon";
+import { People } from "./People";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -13,8 +14,14 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
   const [description, setDescription] = useState(notebook?.description ?? "");
   const [visibility, setVisibility] = useState<Visibility>(notebook?.visibility ?? "private");
   const [busy, setBusy] = useState(false);
-  const origin = location.origin;
+  const origin = serverOrigin();
   const fileRef = useRef<HTMLInputElement>(null);
+  const isOwner = !notebook || notebook.role === "owner";
+  const [owner, setOwner] = useState<Person | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  useEffect(() => {
+    if (notebook) api.members(notebook.id).then((r) => { setOwner(r.owner); setMembers(r.members); }).catch(() => {});
+  }, [notebook?.id]);
 
   const doImport = async (file: File | undefined) => {
     if (!notebook || !file) return;
@@ -56,18 +63,42 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal card" role="dialog" aria-label="Notebook">
         <h2>{notebook ? "Notebook settings" : "New notebook"}</h2>
-        <label>Title<input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} /></label>
+        <label>Title<input autoFocus disabled={!isOwner} value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} /></label>
         <label>Web address
           <div className="input-prefix"><span>{origin}/</span><input value={slug} placeholder="made from the title" onChange={(e) => setSlug(e.target.value)} /></div>
         </label>
         <label>Description<textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
         <label>Who can see it
-          <select value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
+          <select disabled={!isOwner} value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
             <option value="private">Private: only you</option>
-            <option value="shared">Shared: you and people you add</option>
+            <option value="shared">Shared: you and the people below</option>
             <option value="public">Public: anyone with the link (good for setup guides)</option>
           </select>
         </label>
+        {notebook && (
+          <div className="transfer">
+            <b className="small">People</b>
+            {owner && <span className="muted small">Owner: {owner.displayName || owner.username}</span>}
+            <People
+              members={members}
+              canManage={isOwner}
+              exclude={owner ? [owner.id] : []}
+              onSet={async (id, role) => {
+                const r = await api.setMember(notebook.id, id, role);
+                setMembers(r.members);
+                if (visibility === "private") setVisibility("shared");
+                await refresh();
+              }}
+              onRemove={async (id) => {
+                await api.removeMember(notebook.id, id);
+                setMembers((m) => m.filter((x) => x.id !== id));
+                if (members.length <= 1 && visibility === "shared") setVisibility("private");
+                await refresh();
+                if (!isOwner) { onClose(); nav("/"); }
+              }}
+            />
+          </div>
+        )}
         {notebook && (
           <div className="transfer">
             <span className="muted small">Markdown files, a zip of them, an Obsidian vault, or a OneNote export converted to Markdown.</span>
@@ -79,10 +110,10 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
           </div>
         )}
         <div className="modal-actions">
-          {notebook && <button className="btn danger" onClick={remove}>Delete</button>}
+          {notebook && isOwner && <button className="btn danger" onClick={remove}>Delete</button>}
           <span className="grow" />
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || !title.trim()} onClick={save}>{notebook ? "Save" : "Create"}</button>
+          <button className="btn primary" disabled={busy || !title.trim() || !isOwner} onClick={save}>{notebook ? "Save" : "Create"}</button>
         </div>
       </div>
     </div>

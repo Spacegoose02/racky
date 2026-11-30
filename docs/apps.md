@@ -1,0 +1,67 @@
+# Racky apps (Windows, Linux, Android)
+
+The apps are the Racky web app inside a small [Tauri 2](https://tauri.app) shell (`app/`).
+They talk to your Racky server with an API token and keep a copy of your notes on the device,
+so you can read, search and write while offline.
+
+## Using them
+
+1. Start the app and enter your server's address, e.g. `https://notes.sgiu.net`.
+2. Sign in with the Racky password (the app gets its own API token, listed in Settings as
+   `App: Racky app on Windows`; revoke it there to sign the device out remotely).
+   If the server only uses Tinyauth, create an API token in Settings in the browser and paste it.
+3. Notes sync in the background every minute, when the network comes back and when the app
+   comes to the front. The sidebar shows **Synced**, **Offline** or how many changes are waiting.
+
+Offline you can read and search every note, write memos and notes, edit, pin, move and trash.
+Uploading files needs the server. When two devices edit the same note, the last edit to reach
+the server wins and the other version is kept in the note's history (the app says so).
+
+Desktop extras: closing the window keeps Racky in the tray (quit from the tray menu),
+**Ctrl+Alt+N** opens a quick note from anywhere, a second launch focuses the open window,
+and the window remembers its size and position.
+
+## Server side
+
+- `POST /api/login/app {username, password, device}` returns `{user, token}` (password sign-in only).
+- CORS is allowed for the app origins only (`tauri://localhost`, `http(s)://tauri.localhost`),
+  never with cookies.
+- Reverse proxy: requests from the apps carry `Authorization: Bearer rk_...`, including
+  `OPTIONS` preflights without it. Tinyauth must let `/api/*` through (see deploy-unraid.md).
+
+## Building
+
+Needs Node 22 and Rust (rustup). Windows also needs the Visual Studio C++ build tools
+and WebView2 (built into Windows 11). Linux needs `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
+
+```bash
+npm install            # repo root: server + web
+cd app && npm install  # Tauri CLI
+npm run dev            # app window with hot reload (runs the web dev server)
+npm run build          # installers in app/src-tauri/target/release/bundle/
+```
+
+Windows gives an `.msi` and a setup `.exe` (nsis); Linux gives an AppImage and a `.deb`.
+
+### Android
+
+Needs Android Studio (SDK, NDK, a JDK 17+) and the Rust Android targets:
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+cd app
+npm run android:init     # once: creates src-tauri/gen/android (commit it)
+npm run android:dev      # run on a connected phone or emulator
+npm run android:build    # APK in src-tauri/gen/android/app/build/outputs/apk/
+```
+
+Android only allows `https://` servers in release builds; use your public Racky address.
+
+## How offline works (for developers)
+
+`web/src/offline.ts` keeps notebooks and notes in IndexedDB, filled from `GET /api/sync`
+(see Handoff.md, "Sync protocol"). `web/src/api.ts` tries the server first and answers from the
+offline copy when the server can't be reached. Offline writes are applied locally and queued;
+the queue is replayed in order with client-made note ids and `baseVersion`, edits to the same
+note are folded together, and notes with unsent edits are not overwritten by incoming sync.
+In a browser the offline copy is off unless `localStorage["racky.offline"] = "1"`.

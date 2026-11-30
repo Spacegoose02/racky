@@ -12,14 +12,16 @@ export interface Config {
   proxyUserHeader: string;
   proxyEmailHeader: string;
   proxyNameHeader: string;
+  /** Tinyauth users with no matching Racky account get one made automatically (else they're refused). */
+  proxyCreateUsers: boolean;
   /** Usernames that are always admins. */
   adminUsers: string[];
   /** Development only: every request without credentials is this user. Never set in production. */
   devUser: string | null;
   publicUrl: string | null;
   /**
-   * Built-in sign-in for one admin account, for trying Racky on the LAN or as a fallback
-   * when Tinyauth is down. Off unless RACKY_ADMIN_PASSWORD is set.
+   * First admin account. RACKY_ADMIN_PASSWORD sets its password when it has none yet
+   * (first start); after that passwords are managed in Racky (Settings > Users).
    */
   loginUser: string;
   loginPassword: string | null;
@@ -45,6 +47,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     proxyUserHeader: (env.RACKY_PROXY_USER_HEADER ?? "Remote-User").toLowerCase(),
     proxyEmailHeader: (env.RACKY_PROXY_EMAIL_HEADER ?? "Remote-Email").toLowerCase(),
     proxyNameHeader: (env.RACKY_PROXY_NAME_HEADER ?? "Remote-Name").toLowerCase(),
+    proxyCreateUsers: bool(env.RACKY_PROXY_CREATE_USERS, true),
     adminUsers: (env.RACKY_ADMIN_USERS ?? "")
       .split(",")
       .map((s) => s.trim().toLowerCase())

@@ -16,6 +16,10 @@ export interface User {
   is_admin: number;
   created_at: string;
   last_seen_at: string | null;
+  password_hash: string | null;
+  disabled_at: string | null;
+  /** Tinyauth username linked to this account, when it differs from the Racky username. */
+  proxy_username: string | null;
 }
 
 /** Who is making a request. scope 'read' tokens cannot change anything. */

@@ -19,6 +19,34 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 | POST | `/login` | `{ username, password }` → sets `racky_session` cookie |
 | POST | `/logout` | |
 
+## App sign-in
+| POST | `/login/app` | `{ username, password, device }` -> `{ user, token }`: an API token named `App: <device>` (only with the built-in password) |
+|---|---|---|
+
+## Accounts and users
+| GET | `/me/account` | your account: username, `hasPassword`, linked `proxyUsername` |
+|---|---|---|
+| PUT | `/me/password` | `{ current?, password }` (`current` not needed if you have no password yet) |
+| POST | `/me/link` | signed in via Tinyauth: `{ username, password }` of an existing account; links this Tinyauth name to it and merges |
+| GET | `/users` | people you can share with `[{ id, username, displayName }]` |
+| GET | `/admin/users` | admins: all accounts |
+| POST | `/admin/users` | `{ username, password?, displayName?, email?, isAdmin?, proxyUsername? }` |
+| PATCH | `/admin/users/:id` | any of the above plus `disabled`; a new password or disabling signs the account out |
+| POST | `/admin/users/:id/merge` | `{ intoId }`: move everything to that account and remove this one |
+
+## Sharing
+| GET | `/notebooks/:id/members` | `{ owner, members: [{ id, username, displayName, role }] }` |
+|---|---|---|
+| PUT | `/notebooks/:id/members/:userId` | `{ role: "viewer" \| "editor" }` (owner only) |
+| DELETE | `/notebooks/:id/members/:userId` | owner removes, or a member leaves |
+| GET | `/notes/:id/shares` | people this one note is shared with |
+| PUT | `/notes/:id/shares/:userId` | `{ role }` (notebook owner or the note's author) |
+| DELETE | `/notes/:id/shares/:userId` | remove (or remove yourself) |
+| GET | `/notes?shared=1` | notes shared with you directly |
+
+`GET /notes/:id` includes `access` (`owner`, `editor` or `viewer`).
+The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: everything you can read now.
+
 ## Account
 | GET | `/me` | current user, `via` (proxy/token/dev), `scope` |
 |---|---|---|

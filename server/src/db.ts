@@ -176,6 +176,22 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (note_id, card_id)
   );
   `,
+  /* 5: Racky accounts (passwords, disabled, linked Tinyauth name) + sharing single notes */ `
+  ALTER TABLE users ADD COLUMN password_hash TEXT;
+  ALTER TABLE users ADD COLUMN disabled_at TEXT;
+  ALTER TABLE users ADD COLUMN proxy_username TEXT;
+  CREATE UNIQUE INDEX users_proxy_username ON users(proxy_username COLLATE NOCASE) WHERE proxy_username IS NOT NULL;
+  ALTER TABLE notebook_members ADD COLUMN created_at TEXT;
+  CREATE INDEX notebook_members_user ON notebook_members(user_id);
+  CREATE TABLE note_shares (
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'viewer', -- viewer | editor
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (note_id, user_id)
+  );
+  CREATE INDEX note_shares_user ON note_shares(user_id);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

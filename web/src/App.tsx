@@ -1,4 +1,5 @@
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, HashRouter, Route, Routes, useLocation } from "react-router-dom";
+import { isApp } from "./platform";
 import { StoreProvider, useStore } from "./store";
 import { Layout } from "./components/Layout";
 import { StreamPage } from "./pages/StreamPage";
@@ -41,12 +42,15 @@ function Routed() {
   );
 }
 
+// The apps load the UI from local files, so routes live in the #hash there.
+const Router = isApp ? HashRouter : BrowserRouter;
+
 export default function App() {
   return (
-    <BrowserRouter>
+    <Router>
       <StoreProvider>
         <Routed />
       </StoreProvider>
-    </BrowserRouter>
+    </Router>
   );
 }

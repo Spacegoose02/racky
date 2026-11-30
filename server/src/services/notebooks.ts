@@ -49,6 +49,10 @@ export const READABLE_NOTEBOOKS_SQL = `
     owner_id = ? OR id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?)
   )`;
 export const readableBinds = (a: Actor) => [a.user.id, a.user.id];
+/** Notes someone can read: in a readable notebook, or shared with them directly. Use with readableNoteBinds. */
+export const READABLE_NOTE_SQL = (alias = "n") =>
+  `(${alias}.notebook_id IN (${READABLE_NOTEBOOKS_SQL}) OR ${alias}.id IN (SELECT note_id FROM note_shares WHERE user_id = ?))`;
+export const readableNoteBinds = (a: Actor) => [a.user.id, a.user.id, a.user.id];
 
 export function roleFor(ctx: Ctx, actor: Actor | null, nb: NotebookRow): Role | null {
   if (actor) {
@@ -127,7 +131,8 @@ export function updateNotebook(ctx: Ctx, actor: Actor, idOrSlug: string, patch: 
       slug,
       patch.title ?? nb.title,
       patch.description ?? nb.description,
-      patch.visibility ?? nb.visibility,
+      // With people added it is at least "shared"; "private" would hide that others can see it.
+      patch.visibility === "private" && ctx.db.prepare("SELECT 1 FROM notebook_members WHERE notebook_id = ?").get(nb.id) ? "shared" : patch.visibility ?? nb.visibility,
       now(),
       nextSeq(ctx.db),
       nb.id,

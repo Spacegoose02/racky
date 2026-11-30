@@ -1,5 +1,5 @@
 import type { Actor, Ctx } from "./context.js";
-import { READABLE_NOTEBOOKS_SQL, readableBinds, notebookView, roleFor, type NotebookRow } from "./notebooks.js";
+import { READABLE_NOTEBOOKS_SQL, READABLE_NOTE_SQL, readableBinds, readableNoteBinds, notebookView, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteView, type NoteRow } from "./notes.js";
 
 /**
@@ -19,11 +19,11 @@ export function pullChanges(ctx: Ctx, actor: Actor, since: number, limit = 500) 
     .all(since, ...readableBinds(actor), limit) as NotebookRow[];
   const notes = ctx.db
     .prepare(
-      `SELECT * FROM notes WHERE seq > ? AND (notebook_id IN (${READABLE_NOTEBOOKS_SQL})
+      `SELECT * FROM notes n WHERE seq > ? AND (${READABLE_NOTE_SQL()}
          OR notebook_id IN (SELECT id FROM notebooks WHERE deleted_at IS NOT NULL AND owner_id = ?))
        ORDER BY seq LIMIT ?`,
     )
-    .all(since, ...readableBinds(actor), actor.user.id, limit) as NoteRow[];
+    .all(since, ...readableNoteBinds(actor), actor.user.id, limit) as NoteRow[];
 
   // Only advance the cursor as far as both lists are complete, so nothing is skipped.
   const nbMore = notebooks.length === limit;
@@ -33,10 +33,21 @@ export function pullChanges(ctx: Ctx, actor: Actor, since: number, limit = 500) 
   if (nbMore) cursor = Math.min(cursor, notebooks[notebooks.length - 1]!.seq);
   if (noteMore) cursor = Math.min(cursor, notes[notes.length - 1]!.seq);
 
+  const more = nbMore || noteMore;
   return {
     notebooks: notebooks.filter((n) => n.seq <= cursor).map((n) => notebookView(n, roleFor(ctx, actor, n))),
     notes: notes.filter((n) => n.seq <= cursor).map((n) => noteView(ctx, n)),
     cursor,
-    more: nbMore || noteMore,
+    more,
+    // On the last page: everything this person can read now, so devices can drop what was unshared.
+    ...(more ? {} : { access: currentAccess(ctx, actor) }),
+  };
+}
+
+function currentAccess(ctx: Ctx, actor: Actor) {
+  const ids = (sql: string, binds: unknown[]) => (ctx.db.prepare(sql).all(...binds) as { id: string }[]).map((r) => r.id);
+  return {
+    notebooks: ids(READABLE_NOTEBOOKS_SQL, readableBinds(actor)),
+    sharedNotes: ids("SELECT note_id AS id FROM note_shares WHERE user_id = ?", [actor.user.id]),
   };
 }

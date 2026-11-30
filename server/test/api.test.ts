@@ -77,6 +77,26 @@ describe("password sign-in", () => {
     expect((await s.call("GET", "/api/me", { headers: { cookie } })).status).toBe(401);
     s.cleanup();
   });
+  it("gives apps a token for the password", async () => {
+    const s = setup({ RACKY_ADMIN_PASSWORD: "hunter2hunter2", RACKY_TRUST_PROXY_HEADERS: "false" });
+    expect((await s.call("POST", "/api/login/app", { body: { username: "admin", password: "nope" } })).status).toBe(401);
+    const ok = await s.call("POST", "/api/login/app", { body: { username: "admin", password: "hunter2hunter2", device: "Laptop" } });
+    expect(ok.status).toBe(201);
+    expect(ok.headers.get("set-cookie")).toBeNull();
+    expect(ok.body.token).toMatch(/^rk_/);
+    expect((await s.call("GET", "/api/me", { token: ok.body.token })).body.user.username).toBe("admin");
+    expect((await s.call("GET", "/api/tokens", { token: ok.body.token })).body.tokens[0].name).toBe("App: Laptop");
+    s.cleanup();
+  });
+  it("allows CORS only for the app origins", async () => {
+    const pre = await t.call("OPTIONS", "/api/notes", { headers: { origin: "http://tauri.localhost", "access-control-request-method": "PATCH" } });
+    expect(pre.status).toBe(204);
+    expect(pre.headers.get("access-control-allow-origin")).toBe("http://tauri.localhost");
+    const r = await t.call("GET", "/api/me", { token: alice, headers: { origin: "tauri://localhost" } });
+    expect(r.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
+    const evil = await t.call("GET", "/api/me", { token: alice, headers: { origin: "https://evil.example" } });
+    expect(evil.headers.get("access-control-allow-origin")).toBeNull();
+  });
   it("slows down guessing", async () => {
     const s = setup({ RACKY_ADMIN_PASSWORD: "right-password" });
     for (let i = 0; i < 5; i++) await s.call("POST", "/api/login", { body: { username: "admin", password: "wrong" } });

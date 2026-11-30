@@ -2,7 +2,9 @@ import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { nextSeq } from "../db.js";
 import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, slugify } from "../util.js";
-import { READABLE_NOTEBOOKS_SQL, readableBinds, requireNotebook } from "./notebooks.js";
+import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
+import { noteShareRole } from "./sharing.js";
+import { forbidden as forbiddenErr } from "../util.js";
 
 export interface NoteRow {
   id: string;
@@ -85,6 +87,15 @@ function rawNote(ctx: Ctx, id: string): NoteRow | undefined {
 export function requireNote(ctx: Ctx, actor: Actor | null, id: string, need: "read" | "write", allowDeleted = false) {
   const note = rawNote(ctx, id);
   if (!note || (note.deleted_at && !allowDeleted)) throw notFound("note");
+  const nbRow = ctx.db.prepare("SELECT * FROM notebooks WHERE id = ?").get(note.notebook_id) as NotebookRow;
+  // Shared directly with this person (no access to the notebook itself)?
+  if (actor && !roleFor(ctx, actor, nbRow)) {
+    const shared = noteShareRole(ctx, actor.user.id, note.id);
+    if (!shared || nbRow.deleted_at) throw notFound("note");
+    if (need === "write" && actor.scope === "read") throw forbiddenErr("token is read-only");
+    if (need === "write" && shared === "viewer") throw forbiddenErr("read-only access to this note");
+    return { note, nb: nbRow, role: shared };
+  }
   const { nb, role } = requireNotebook(ctx, actor, note.notebook_id, need);
   // A note marked private in a public notebook is hidden from non-members.
   if (note.visibility === "private" && role === "viewer" && nb.visibility === "public") {
@@ -200,7 +211,9 @@ export function upsertNote(
 }
 
 export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
-  return noteView(ctx, requireNote(ctx, actor, id, "read").note);
+  const { note, role } = requireNote(ctx, actor, id, "read");
+  // "access" tells the UI whether it may edit (viewer = read only).
+  return { ...noteView(ctx, note), access: role };
 }
 
 /**
@@ -208,7 +221,7 @@ export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
  * Every content change is stored as a revision, so the losing version can be restored from history.
  */
 export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<typeof NoteUpdate>, source: Source = "api") {
-  const { note } = requireNote(ctx, actor, id, "write");
+  const { note, nb: curNb } = requireNote(ctx, actor, id, "write");
   let notebookId = note.notebook_id;
   if (patch.notebookId && patch.notebookId !== note.notebook_id) {
     notebookId = requireNotebook(ctx, actor, patch.notebookId, "write").nb.id;
@@ -221,7 +234,6 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   const version = textChanged ? note.version + 1 : note.version;
   // In the web editor the address follows the title while it is still the automatic one and
   // nobody outside can have linked to it yet (note not public). Otherwise it stays put.
-  const { nb: curNb } = requireNotebook(ctx, actor, note.notebook_id, "read");
   const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
   const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
   // Only while typing in the web editor: API, MCP and file writes keep their address stable.
@@ -283,11 +295,17 @@ export interface ListFilter {
   before?: string;
   /** Include full content instead of a 280-char excerpt (memo stream). */
   full?: boolean;
+  /** Only notes other people shared with you directly. */
+  sharedWithMe?: boolean;
 }
 
 export function listNotes(ctx: Ctx, actor: Actor, f: ListFilter) {
-  const where: string[] = [`n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})`];
-  const binds: unknown[] = [...readableBinds(actor)];
+  const where: string[] = [READABLE_NOTE_SQL()];
+  const binds: unknown[] = [...readableNoteBinds(actor)];
+  if (f.sharedWithMe) {
+    where.push("n.id IN (SELECT note_id FROM note_shares WHERE user_id = ?)");
+    binds.push(actor.user.id);
+  }
   where.push(f.trash ? "n.deleted_at IS NOT NULL" : "n.deleted_at IS NULL");
   if (f.notebookId) {
     const { nb } = requireNotebook(ctx, actor, f.notebookId, "read");
@@ -334,7 +352,7 @@ export function toFtsQuery(q: string): string | null {
 export function searchNotes(ctx: Ctx, actor: Actor, q: string, opts: { notebookId?: string; limit?: number } = {}) {
   const fts = toFtsQuery(q);
   if (!fts) return { results: [] };
-  const binds: unknown[] = [fts, ...readableBinds(actor)];
+  const binds: unknown[] = [fts, ...readableNoteBinds(actor)];
   let extra = "";
   if (opts.notebookId) {
     extra = " AND n.notebook_id = ?";
@@ -345,7 +363,7 @@ export function searchNotes(ctx: Ctx, actor: Actor, q: string, opts: { notebookI
     .prepare(
       `SELECT n.*, snippet(notes_fts, 1, '<mark>', '</mark>', '…', 16) AS snippet, bm25(notes_fts, 5.0, 1.0) AS rank
        FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
-       WHERE notes_fts MATCH ? AND n.deleted_at IS NULL AND n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})${extra}
+       WHERE notes_fts MATCH ? AND n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()}${extra}
        ORDER BY rank LIMIT ?`,
     )
     .all(...binds, limit) as (NoteRow & { snippet: string })[];
@@ -356,10 +374,10 @@ export function listTags(ctx: Ctx, actor: Actor) {
   return ctx.db
     .prepare(
       `SELECT t.tag, COUNT(*) AS count FROM note_tags t JOIN notes n ON n.id = t.note_id
-       WHERE n.deleted_at IS NULL AND n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})
+       WHERE n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()}
        GROUP BY t.tag ORDER BY t.tag`,
     )
-    .all(...readableBinds(actor)) as { tag: string; count: number }[];
+    .all(...readableNoteBinds(actor)) as { tag: string; count: number }[];
 }
 
 interface RevisionRow {

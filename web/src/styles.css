@@ -314,3 +314,15 @@ a.chip:hover { color: var(--text); text-decoration: none; }
 @media (max-width: 640px) { .form-grid { grid-template-columns: 1fr; } }
 .error-text { color: var(--danger, #d33); }
 .transfer { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; }
+
+/* App sync state in the sidebar */
+.sync-state { display: flex; align-items: center; gap: 8px; background: none; border: none; color: var(--muted); font-size: 0.8rem; padding: 4px 8px; cursor: pointer; text-align: left; }
+.sync-state .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, #3c9); flex: none; }
+.sync-state.off .dot { background: var(--danger); }
+
+/* People with access */
+.people ul { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-direction: column; gap: 4px; }
+.people li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.people select { width: auto; }
+.people .row { flex-wrap: wrap; }
+.form-grid label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }

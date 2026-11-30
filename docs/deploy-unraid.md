@@ -85,10 +85,20 @@ Once that's on, don't expose port 8080 to the internet directly.
 - `/api/public/`, `/api/health`, `/api/attachments/`, and public note pages
 - `/mcp` (AI agents, always with a Bearer token)
 - any request with `Authorization: Bearer` (desktop/Android apps, MCP, scripts)
+- `OPTIONS` requests to `/api/` from the apps (CORS preflight, sent without the token)
+- `/api/auth` and `/api/login/app` (the apps' sign-in screen)
 
 Racky checks permissions on all of these itself.
 
-The built-in password sign-in keeps working alongside Tinyauth, as a fallback.
+**Accounts and Tinyauth.** Racky has its own accounts (Settings > Users, for admins). The first admin
+comes from `RACKY_ADMIN_USER`/`RACKY_ADMIN_PASSWORD` in `racky.env` on first start; after that,
+change passwords in Racky. A Tinyauth sign-in opens the Racky account linked to that Tinyauth name,
+or the one with the same username, or the same email. Someone new gets an account automatically
+(set `RACKY_PROXY_CREATE_USERS=false` to refuse them until you add them). Admins can set each account's
+Tinyauth name and merge duplicate accounts; people signed in through Tinyauth can link to an existing
+account themselves, and anyone can set a password to sign in without Tinyauth (e.g. in the apps).
+
+Locked out? `docker exec -it racky node server/dist/cli.js reset-password admin 'new-password'`
 
 ## Tokens for agents and apps
 

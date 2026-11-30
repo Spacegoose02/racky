@@ -6,6 +6,7 @@ import { createApp, VERSION } from "./app.js";
 import { scheduleBackups } from "./backup.js";
 import { scheduleSourceSync } from "./services/sources.js";
 import { getUser } from "./services/users.js";
+import { anyPasswords } from "./services/accounts.js";
 
 const config = loadConfig();
 fs.mkdirSync(config.attachmentsDir, { recursive: true });
@@ -13,8 +14,8 @@ const db = openDb(config.dbPath);
 const ctx = { db, config };
 
 if (config.devUser) console.warn(`[racky] DEV MODE: every anonymous request is user "${config.devUser}". Never use this in production.`);
-if (config.loginPassword) console.log(`[racky] Password sign-in is on for user "${config.loginUser}".`);
-if (!config.trustProxyHeaders && !config.devUser && !config.loginPassword)
+const app = createApp(ctx); // also creates the first admin from RACKY_ADMIN_PASSWORD
+if (!config.trustProxyHeaders && !config.devUser && !anyPasswords(ctx))
   console.warn(
     "[racky] No way to sign in from a browser: set RACKY_ADMIN_PASSWORD (simple login) or RACKY_TRUST_PROXY_HEADERS=true (Tinyauth). API tokens still work.",
   );
@@ -24,7 +25,7 @@ scheduleSourceSync(ctx, (userId) => {
   const user = getUser(ctx, userId);
   return user ? { user, scope: "write", via: "token" } : null;
 });
-const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, (info) => {
+const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`[racky] v${VERSION} listening on :${info.port}, data in ${config.dataDir}`);
 });
 

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, ApiError, type Notebook, type User } from "./api";
+import { api, ApiError, offlineEnabled, startOfflineSync, type Notebook, type User } from "./api";
+import { offlineStatus, type OfflineStatus } from "./offline";
 
 interface Store {
   me: User | null;
@@ -12,6 +13,8 @@ interface Store {
   refresh: () => Promise<void>;
   toast: (msg: string) => void;
   toastMsg: string | null;
+  /** Offline copy state (apps only): online, unsent changes, last sync. */
+  sync: OfflineStatus | null;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -27,6 +30,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [notebooks, setNotebooks] = useState<Notebook[]>([]);
   const [tags, setTags] = useState<Store["tags"]>([]);
   const [toastMsg, setToast] = useState<string | null>(null);
+  const [sync, setSync] = useState<OfflineStatus | null>(offlineEnabled ? offlineStatus.get() : null);
 
   const refresh = useCallback(async () => {
     try {
@@ -34,9 +38,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setMe(m.user);
       setVia(m.via);
       let nbs = await api.notebooks();
-      if (nbs.length === 0 && m.scope === "write") {
-        // A fresh account gets a first notebook so quick capture works right away.
-        await (firstNotebook ??= api.createNotebook({ title: "Notebook" }));
+      if (!nbs.some((n) => n.role === "owner") && m.scope === "write" && navigator.onLine) {
+        // Every account gets its own first notebook (even when others already shared theirs).
+        const name = m.user.displayName || m.user.username;
+        await (firstNotebook ??= api.createNotebook({ title: nbs.length ? `${name}'s notebook` : "Notebook" }));
         nbs = await api.notebooks();
       }
       setNotebooks(nbs);
@@ -50,12 +55,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // Apps: keep the offline copy in sync once signed in, and refresh lists after each sync.
+  useEffect(() => {
+    if (!offlineEnabled || status !== "ready") return;
+    let last = offlineStatus.get().lastSync;
+    const offS = offlineStatus.subscribe((s) => {
+      setSync(s);
+      if (s.lastSync !== last) { last = s.lastSync; window.dispatchEvent(new Event("racky:synced")); void refresh(); }
+    });
+    const offN = offlineStatus.onNotice((m) => toast(m));
+    const stop = startOfflineSync();
+    return () => { offS(); offN(); stop(); };
+  }, [status]);
+
   const toast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((t) => (t === msg ? null : t)), 3500);
   }, []);
 
-  return <Ctx.Provider value={{ me, via, status, error, notebooks, tags, refresh, toast, toastMsg }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, via, status, error, notebooks, tags, refresh, toast, toastMsg, sync }}>{children}</Ctx.Provider>;
 }
 
 export function useStore() {

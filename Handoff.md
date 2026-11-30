@@ -35,7 +35,11 @@ write notes through API tokens and the MCP server at `/mcp`.
 ## Layout
 
 ```
+app/               Tauri 2 shell for Windows, Linux and Android (loads web/dist), see docs/apps.md
 web/               React web app (served by the server from web/dist)
+  src/offline.ts   apps: offline copy in IndexedDB, sync engine, outbox
+  src/platform.ts  isApp (inside Tauri), device name
+  src/appBridge.ts apps: external links, token downloads, quick-note event
   src/api.ts       typed API client (token or proxy cookie)
   src/store.tsx    signed-in user, notebooks, tags, toasts
   src/components/  Layout (sidebar), Composer, NoteCard, Markdown, uploads hook
@@ -72,7 +76,7 @@ Rule: put logic in `services/`, keep routes thin, so the MCP server and the CLI 
 npm install
 npm run dev        # API on http://localhost:8080, signed in as "dev" (server/dev.env)
 npm run dev:web    # web app on http://localhost:5173, proxies /api to :8080
-npm test           # 25 API tests
+npm test           # server tests (vitest)
 npm run build && node server/dist/index.js   # serves web/dist too
 ```
 
@@ -85,7 +89,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_TRUST_PROXY_HEADERS` | false | Turn on only behind NPM + Tinyauth, never with the port open to the internet |
 | `RACKY_PROXY_USER_HEADER` / `_EMAIL_HEADER` / `_NAME_HEADER` | `Remote-User` / `Remote-Email` / `Remote-Name` | |
 | `RACKY_ADMIN_USERS` | | comma-separated |
-| `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | built-in sign-in, off without a password |
+| `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | first admin account; the password is used only while that account has none (first start) |
+| `RACKY_PROXY_CREATE_USERS` | true | unknown Tinyauth users get a Racky account; false = refused until an admin adds/links them |
 | `RACKY_SECURE_COOKIES` | true when `RACKY_PUBLIC_URL` is https | |
 | `PUID` / `PGID` | 99 / 100 | Docker only: the entrypoint chowns `/data` and drops to this user |
 | `RACKY_MAX_UPLOAD_BYTES` | 1073741824 | |
@@ -118,6 +123,24 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 Known gap: if a user loses access to a shared notebook, devices are not told to remove it.
 
 ## Status
+
+Done (multi-user + sharing, v0.4.0):
+- Racky accounts: scrypt passwords, admin adds/edits/disables/resets/merges (Settings > Users), users change their own password
+- Tinyauth links to accounts: linked Tinyauth name, then same username, then same email; otherwise a new account
+  (RACKY_PROXY_CREATE_USERS). Signed in via Tinyauth you can link to an existing account with its password (merges).
+  Merging moves every row that references users(id) (generic over the schema)
+- Sharing: notebook members (viewer/editor, owner manages, members can leave) and single-note shares
+  (notebook owner or note author manages). Shared notebooks under "Shared with me", "Shared notes" view.
+  Sharing bumps seq so apps sync it; the last sync page carries `access` so apps drop what was unshared
+- Every account gets its own notebook on first sign-in
+- `racky reset-password <user> <password>` CLI for lockouts
+
+In progress (apps, v0.4.0):
+- Server: `POST /api/login/app` (password -> app token), CORS for app origins only
+- Web: offline copy + background sync + outbox (on in the apps), server address and sign-in screens for the apps,
+  hash routes in the apps, sync state in the sidebar
+- `app/`: Tauri shell with tray, Ctrl+Alt+N quick note, single instance, window state; compiles on Linux
+- Tested: offline create/edit then sync in headless Chrome. Not yet: Windows installer, Android build, real phone
 
 Done (integrations, v0.3.0):
 - Repo docs: GitHub and Forgejo sources (Settings > Docs from GitHub and Forgejo). Copies README + docs/** into a notebook,
@@ -185,7 +208,7 @@ Known rough edges in the web app:
 3. **Sharing**: endpoints for `notebook_members`, share with users, public page theme for setup guides.
 4. ~~MCP server~~ done.
 5. ~~Export~~ done (zip per notebook). Still to do: a full restore guide.
-6. **Tauri 2 apps**: Windows, Linux, Android with local SQLite cache and the sync protocol above.
+6. **Tauri 2 apps**: in progress (docs/apps.md). Next: Android share-to-Racky, offline attachments, CI builds of the installers.
 7. ~~Integrations~~ done. Later: direct OneNote import through Microsoft Graph, Raccboard webhooks for instant status.
 8. **Knowledge base** built from notebooks.
 
