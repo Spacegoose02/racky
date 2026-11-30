@@ -159,6 +159,15 @@ visibility are refused. Lists return their whole `content` instead of an `excerp
   `DELETE /capture/hooks/:id`.
 - `POST /api/capture/email/<token>` (no sign-in): an email as raw MIME, Postmark JSON, generic JSON or a Mailgun/SendGrid
   form. 201 `{ ok, id }`; 403 when the sender isn't allowed; 404 for an unknown secret.
+- Chat: `POST /capture/chat { name?, notebookId? }` -> hook plus `token`, `path` (shown once).
+  `POST /api/capture/chat/<token>` (no sign-in, CORS open): `{ text|content|message, author?, channel?, url?,
+  attachments?: [{ filename, contentType, content (base64) | url }] }`, or a Mattermost/Slack form, or plain text ->
+  201 `{ ok, id, title, url, text }`.
+- Telegram: `POST /capture/telegram { botToken, notebookId? }` (checks it with getMe, starts polling). The hook's
+  `config` shows `botName`, `linkCode`, `chatId`, `chatName`; tokens are never returned.
+- Discord: `POST /capture/discord { applicationId, publicKey, botToken, notebookId? }` registers the commands and
+  returns `path`, the Interactions Endpoint (`POST /api/capture/discord/<hookId>`, Ed25519-signed by Discord).
+- `POST /capture/hooks/:id/relink` (Telegram/Discord): forget linked chats/accounts and make a new code.
 - `POST /attachments/:id/transcribe` -> `{ text }` (audio only; 409 when no service is set up).
 - Admin: `GET`/`PUT /admin/transcription { url?, key?|null, model?, language? }` -> `{ url, model, language, hasKey, enabled }`.
 

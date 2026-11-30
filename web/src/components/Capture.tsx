@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, canWrite, serverOrigin, timeAgo, type CaptureHook, type CaptureOverview, type TranscriptionSettings } from "../api";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
@@ -100,6 +100,8 @@ export function CaptureSettings() {
       )}
       <p className="muted small">If Racky is behind Tinyauth, let <code>/api/capture/</code> through without sign-in (the secret in the address protects it).</p>
 
+      <ChatApps hooks={o.hooks} writable={writable} onChange={load} />
+
       <h3>Voice notes</h3>
       <p className="muted small">
         The <Icon name="mic" size={14} /> button in the memo box and the note editor records a voice note.
@@ -187,5 +189,135 @@ function Transcription({ onChange }: { onChange: () => void }) {
         <button className="btn primary" onClick={save}>Save</button>
       </div>
     </details>
+  );
+}
+
+/** Telegram, Discord and a plain chat webhook (Dendrop, Mattermost, scripts). */
+function ChatApps({ hooks, writable, onChange }: { hooks: CaptureHook[]; writable: { id: string; title: string }[]; onChange: () => void }) {
+  const { toast } = useStore();
+  const origin = serverOrigin();
+  const [fresh, setFresh] = useState<{ id: string; url: string } | null>(null);
+  const [tgToken, setTgToken] = useState("");
+  const [dc, setDc] = useState({ applicationId: "", publicKey: "", botToken: "" });
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<unknown>, done?: string) => {
+    setBusy(true);
+    try { await f(); if (done) toast(done); onChange(); } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  const chats = hooks.filter((h) => h.kind === "chat");
+  const tgs = hooks.filter((h) => h.kind === "telegram");
+  const dcs = hooks.filter((h) => h.kind === "discord");
+  return (
+    <>
+      <h3>Chat apps</h3>
+      <p className="muted small">Messages, photos, files and voice messages become memos (voice messages get their words written out when speech-to-text
+        is on). Start a message with <code>[notebook-address]</code> to file it somewhere else.</p>
+
+      <h4>Dendrop and other chat apps</h4>
+      <p className="muted small">A secret address that saves whatever is posted to it. Dendrop's "Save to Racky" button uses it (paste the address
+        in Dendrop's settings), and so can Mattermost or Slack outgoing webhooks and scripts.</p>
+      {chats.map((h) => (
+        <HookCard key={h.id} hook={h} writable={writable} onChange={onChange}
+          onRotate={() => { if (confirm("Make a new secret address? The old one stops working.")) void run(async () => { const r = await api.rotateHook(h.id); setFresh({ id: h.id, url: origin + r.path }); }); }}>
+          {fresh?.id === h.id ? (
+            <div className="small">Address (shown once, copy it now): <code className="token">{fresh.url}</code>{" "}
+              <button className="btn small" onClick={() => navigator.clipboard.writeText(fresh.url).then(() => toast("Copied"))}>Copy</button></div>
+          ) : <div className="muted small">The address was shown when it was made. Use <Icon name="refresh" size={12} /> for a new one.</div>}
+        </HookCard>
+      ))}
+      <button className="btn" disabled={busy} onClick={() => void run(async () => { const r = await api.createChatHook({ name: "Dendrop" }); setFresh({ id: r.id, url: origin + r.path }); })}>
+        <Icon name="plus" /> New chat address
+      </button>
+      {fresh && chats.some((h) => h.id === fresh.id) && (
+        <details className="small">
+          <summary>Post to it yourself</summary>
+          <pre className="code-snippet">{`curl -X POST ${fresh.url} \\
+  -H "content-type: application/json" \\
+  -d '{"text": "Hello from a script", "author": "me"}'`}</pre>
+          <p className="muted">JSON fields: <code>text</code>, <code>author</code>, <code>channel</code>, <code>url</code>, and <code>attachments</code> as
+            <code>{`[{ "filename", "contentType", "content": base64 }]`}</code> or <code>{`[{ "url" }]`}</code>. The answer's <code>text</code> says what was saved.</p>
+        </details>
+      )}
+
+      <h4>Telegram</h4>
+      {tgs.map((h) => (
+        <HookCard key={h.id} hook={h} writable={writable} onChange={onChange}
+          onRotate={() => { if (confirm("Unlink the chat and make a new code?")) void run(() => api.relinkHook(h.id)); }} rotateTitle="Unlink and make a new code">
+          {h.config.chatId ? <div className="small">Linked to <b>{String(h.config.chatName ?? h.config.chatId)}</b>. Send the bot anything.</div> : (
+            <div className="small">Open <a href={`https://t.me/${String(h.config.botName)}?start=${String(h.config.linkCode)}`} target="_blank" rel="noreferrer">t.me/{String(h.config.botName)}</a> and
+              press Start, or send it <code>/start {String(h.config.linkCode)}</code>. The first chat to do that is the only one it listens to.</div>
+          )}
+        </HookCard>
+      ))}
+      {!tgs.length && (
+        <>
+          <p className="muted small">Make a bot: message <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a>, send <code>/newbot</code>, and paste the
+            token it gives you. Racky asks Telegram for new messages, so this works even when Racky isn't reachable from the internet.</p>
+          <div className="row">
+            <input className="grow" type="password" autoComplete="off" placeholder="123456789:AAE…" value={tgToken} onChange={(e) => setTgToken(e.target.value)} />
+            <button className="btn primary" disabled={busy || !tgToken.trim()} onClick={() => void run(async () => { await api.createTelegram({ botToken: tgToken.trim() }); setTgToken(""); }, "Telegram bot connected")}>Connect</button>
+          </div>
+        </>
+      )}
+
+      <h4>Discord</h4>
+      {dcs.map((h) => (
+        <HookCard key={h.id} hook={h} writable={writable} onChange={onChange}
+          onRotate={() => { if (confirm("Unlink everyone and make a new code?")) void run(() => api.relinkHook(h.id)); }} rotateTitle="Unlink and make a new code">
+          <div className="small">Interactions Endpoint URL (paste it in the Developer Portal, General Information): <code className="token">{`${origin}/api/capture/discord/${h.id}`}</code></div>
+          <div className="small">Then in Discord run <code>/racky-link code:{String(h.config.linkCode)}</code>. {Array.isArray(h.config.userIds) && h.config.userIds.length ? `${h.config.userIds.length} account linked.` : "No one is linked yet."}</div>
+          <div className="muted small">Save with <code>/note</code>, or right-click a message, Apps, Save to Racky.</div>
+        </HookCard>
+      ))}
+      {!dcs.length && (
+        <details className="small">
+          <summary>Connect a Discord app</summary>
+          <ol>
+            <li>In the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Developer Portal</a>, create an application. Copy its Application ID and Public Key.</li>
+            <li>Under Bot, reset and copy the token. Under Installation, add it to your account or a server (scope <code>applications.commands</code>).</li>
+            <li>Paste them here. Racky registers <code>/note</code>, <code>/racky-link</code> and "Save to Racky", and shows the address to paste back as the Interactions Endpoint URL.
+              Discord must be able to reach Racky for this one, so let <code>/api/capture/</code> through Tinyauth.</li>
+          </ol>
+          <div className="row">
+            <input placeholder="Application ID" value={dc.applicationId} onChange={(e) => setDc({ ...dc, applicationId: e.target.value })} />
+            <input className="grow" placeholder="Public Key" value={dc.publicKey} onChange={(e) => setDc({ ...dc, publicKey: e.target.value })} />
+          </div>
+          <div className="row">
+            <input className="grow" type="password" autoComplete="off" placeholder="Bot token" value={dc.botToken} onChange={(e) => setDc({ ...dc, botToken: e.target.value })} />
+            <button className="btn primary" disabled={busy || !dc.applicationId || !dc.publicKey || !dc.botToken}
+              onClick={() => void run(async () => { await api.createDiscord({ applicationId: dc.applicationId.trim(), publicKey: dc.publicKey.trim(), botToken: dc.botToken.trim() }); setDc({ applicationId: "", publicKey: "", botToken: "" }); }, "Discord connected")}>Connect</button>
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function HookCard({ hook, writable, onChange, onRotate, rotateTitle = "New secret address", children }: {
+  hook: CaptureHook; writable: { id: string; title: string }[]; onChange: () => void; onRotate: () => void; rotateTitle?: string; children: ReactNode;
+}) {
+  const { toast } = useStore();
+  return (
+    <div className="hook card-inset">
+      <div className="row center">
+        <b className="grow">{hook.name}</b>
+        <span className="muted small">{hook.uses ? `${hook.uses} saved, last ${timeAgo(hook.lastUsedAt!)}` : "Nothing saved yet"}</span>
+        <button className="icon-btn" title={rotateTitle} onClick={onRotate}><Icon name="refresh" /></button>
+        <button className="icon-btn" title="Delete" onClick={async () => {
+          if (!confirm(`Disconnect ${hook.name}?`)) return;
+          await api.deleteHook(hook.id); onChange();
+        }}><Icon name="trash" /></button>
+      </div>
+      {children}
+      {hook.lastError && <div className="small warn">Last problem: {hook.lastError}</div>}
+      <label className="small">Notebook<br />
+        <select value={hook.notebookId ?? ""} onChange={async (e) => {
+          try { await api.updateHook(hook.id, { notebookId: e.target.value || null }); toast("Saved"); onChange(); } catch (err) { toast((err as Error).message); }
+        }}>
+          <option value="">Captured notes notebook</option>
+          {writable.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+        </select>
+      </label>
+    </div>
   );
 }

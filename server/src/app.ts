@@ -34,6 +34,7 @@ import * as DB from "./services/database.js";
 import * as AU from "./services/audit.js";
 import * as SL from "./services/shareLinks.js";
 import * as CAP from "./services/capture.js";
+import * as BOT from "./services/bots.js";
 
 export { VERSION };
 
@@ -165,6 +166,18 @@ export function createApp(ctx: Ctx) {
     AU.audit(ctx, who, { action: "capture.email", targetType: "note", targetId: note.id, notebookId: note.notebookId, summary: note.title });
     return c.json({ ok: true, id: note.id }, 201);
   });
+
+  // Chat apps (Dendrop's "Save to Racky", Mattermost/Slack outgoing webhooks, scripts). Browsers may call it from
+  // the chat app's own page, so it answers CORS for any origin: no cookies are involved, the secret is in the URL.
+  const anyOrigin = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "86400" };
+  app.options("/api/capture/chat/:token", (c) => c.body(null, 204, anyOrigin));
+  app.post("/api/capture/chat/:token", async (c) => {
+    const { note, reply } = await BOT.receiveChat(ctx, c.req.param("token"), c.req.raw);
+    AU.audit(ctx, null, { action: "capture.chat", targetType: "note", targetId: note.id, notebookId: note.notebookId, summary: note.title });
+    return c.json(reply, 201, anyOrigin);
+  });
+  // Discord interactions (signed by Discord with the app's public key).
+  app.post("/api/capture/discord/:id", async (c) => c.json(await BOT.receiveDiscord(ctx, c.req.param("id"), c.req.raw)));
 
   // Attachments allow anonymous reads when the note is public, so they sit before requireActor.
   app.get("/api/attachments/:id", (c) => {
@@ -482,6 +495,13 @@ export function createApp(ctx: Ctx) {
   api.get("/capture", (c) => c.json(CAP.captureOverview(ctx, actor(c))));
   api.put("/capture/prefs", async (c) => c.json(CAP.setCapturePrefs(ctx, actor(c), await json(c.req.raw, CAP.CapturePrefs))));
   api.post("/capture/email", async (c) => c.json(CAP.createEmailHook(ctx, actor(c), await json(c.req.raw, CAP.EmailHookCreate)), 201));
+  api.post("/capture/chat", async (c) => c.json(BOT.createChatHook(ctx, actor(c), await json(c.req.raw, BOT.ChatHookCreate), CAP.hookView), 201));
+  api.post("/capture/telegram", async (c) => c.json(await BOT.createTelegramHook(ctx, actor(c), await json(c.req.raw, BOT.TelegramCreate), CAP.hookView), 201));
+  api.post("/capture/discord", async (c) => c.json(await BOT.createDiscordHook(ctx, actor(c), await json(c.req.raw, BOT.DiscordCreate), CAP.hookView), 201));
+  api.post("/capture/hooks/:id/relink", (c) => {
+    BOT.relink(ctx, actor(c), c.req.param("id"));
+    return c.json(CAP.captureOverview(ctx, actor(c)).hooks.find((h) => h.id === c.req.param("id")));
+  });
   api.post("/capture/hooks/:id/rotate", (c) => c.json(CAP.rotateHook(ctx, actor(c), c.req.param("id"))));
   api.patch("/capture/hooks/:id", async (c) => c.json(CAP.updateHook(ctx, actor(c), c.req.param("id"), await json(c.req.raw, CAP.HookUpdate))));
   api.delete("/capture/hooks/:id", (c) => {

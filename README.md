@@ -13,7 +13,7 @@ notes to Raccboard cards both ways.
 - **API:** [docs/API.md](docs/API.md) · **AI agents (MCP):** [docs/mcp.md](docs/mcp.md)
 - **Writing (/ menu, callouts, columns, embeds, keys):** [docs/writing.md](docs/writing.md)
 - **End-to-end encrypted notebooks:** [docs/encryption.md](docs/encryption.md)
-- **Capture (web clipper, email-to-note, voice notes):** [docs/capture.md](docs/capture.md)
+- **Capture (web clipper, email, voice notes, Telegram, Discord, Dendrop):** [docs/capture.md](docs/capture.md)
 - **Developers and agents:** [Handoff.md](Handoff.md)
 
 ```bash

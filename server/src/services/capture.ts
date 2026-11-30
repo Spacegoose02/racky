@@ -50,14 +50,14 @@ export function setCapturePrefs(ctx: Ctx, actor: Actor, input: z.infer<typeof Ca
 
 // ---- Hooks (email addresses, bots) ----
 
-export type HookKind = "email" | "telegram" | "discord";
-interface HookRow {
+export type HookKind = "email" | "telegram" | "discord" | "chat";
+export interface HookRow {
   id: string; user_id: string; kind: HookKind; name: string; token_hash: string | null; notebook_id: string | null;
   config: string; created_at: string; last_used_at: string | null; uses: number; last_error: string | null;
 }
 export interface EmailConfig { allowedSenders: string[] }
 
-const hookView = (h: HookRow) => {
+export const hookView = (h: HookRow) => {
   const config = JSON.parse(h.config) as Record<string, unknown>;
   // Bot tokens and signing keys never go back to the browser.
   const safe = Object.fromEntries(Object.entries(config).filter(([k]) => !/token|secret|key/i.test(k) || k === "publicKey"));
@@ -111,10 +111,11 @@ export function createEmailHook(ctx: Ctx, actor: Actor, input: z.infer<typeof Em
 /** A fresh secret for an email hook (the old URL stops working). */
 export function rotateHook(ctx: Ctx, actor: Actor, id: string) {
   const h = ownHook(ctx, actor, id);
-  if (h.kind !== "email") throw badRequest("only email addresses have a secret URL");
-  const token = "rkm_" + newToken().replace(/^rk_/, "");
+  if (h.kind !== "email" && h.kind !== "chat") throw badRequest("only email and chat addresses have a secret URL");
+  const prefix = h.kind === "email" ? "rkm_" : "rkc_";
+  const token = prefix + newToken().replace(/^rk_/, "");
   ctx.db.prepare("UPDATE capture_hooks SET token_hash = ? WHERE id = ?").run(sha256(token), id);
-  return { ...hookView(rawHook(ctx, id)!), token, path: `/api/capture/email/${token}` };
+  return { ...hookView(rawHook(ctx, id)!), token, path: `/api/capture/${h.kind}/${token}` };
 }
 
 export function updateHook(ctx: Ctx, actor: Actor, id: string, patch: z.infer<typeof HookUpdate>) {

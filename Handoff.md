@@ -119,7 +119,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
 `note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views),
 `audit_log` (every change and sign-in), `share_links` (hashed tokens, optional expiry, revocable),
-`capture_hooks` (email addresses and chat bots that file notes for one person; secrets hashed).
+`capture_hooks` (email addresses, chat webhooks, Telegram and Discord bots that file notes for one person; secrets hashed).
 `notebooks.encryption` (JSON: salt, rounds, check) marks an end-to-end encrypted notebook.
 Roles: owner, editor, commenter (read + comment), viewer (read only). Migration 14 turned old viewers into commenters.
 
@@ -264,7 +264,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    email-to-note (done: `services/capture.ts`, `capture_hooks` table, secret URL `/api/capture/email/<token>`, reads raw
    MIME via postal-mime, Postmark, Mailgun, SendGrid); voice notes with transcription (done: `VoiceButton.tsx`,
    OpenAI-compatible speech-to-text set by admins, transcripts stored as attachment text so search finds them).
-   See docs/capture.md. Still to do: Telegram and Discord capture (hooks of kind telegram/discord).
+   Chat (done: `services/bots.ts`): a plain chat webhook `/api/capture/chat/<token>` (Dendrop's "Save to Racky" button
+   posts here, CORS open), Telegram (long-polling per hook, `/start <code>` links one chat), Discord (interactions
+   endpoint, Ed25519-checked, `/note`, `/racky-link`, "Save to Racky" message action). See docs/capture.md.
 9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
 10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.
 
