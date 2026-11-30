@@ -96,6 +96,7 @@ export function Layout() {
           <NavLink to="/inbox" className="side-link"><Icon name="bell" size={16} /> Inbox<span className="grow" />{unread > 0 && <span className="badge">{unread}</span>}</NavLink>
           <NavLink to="/today" className="side-link"><Icon name="calendar" size={16} /> Today</NavLink>
           <NavLink to="/?pinned=true" className={() => `side-link ${params.get("pinned") ? "active" : ""}`}><Icon name="pin" size={16} /> Pinned</NavLink>
+          <NavLink to="/ask" className="side-link"><Icon name="spark" size={16} /> Ask</NavLink>
           <NavLink to="/kb" className="side-link"><Icon name="graph" size={16} /> Knowledge base</NavLink>
           <NavLink to="/trash" className="side-link"><Icon name="trash" size={16} /> Trash</NavLink>
           <NavLink to="/settings" className="side-link"><Icon name="gear" size={16} /> Settings</NavLink>

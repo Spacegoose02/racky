@@ -35,6 +35,8 @@ import * as AU from "./services/audit.js";
 import * as SL from "./services/shareLinks.js";
 import * as CAP from "./services/capture.js";
 import * as BOT from "./services/bots.js";
+import * as ASK from "./services/ask.js";
+import { streamSSE } from "hono/streaming";
 
 export { VERSION };
 
@@ -523,6 +525,41 @@ export function createApp(ctx: Ctx) {
       void FT.indexFiles(ctx);
     }
     return c.json(r);
+  });
+
+  // ---- Ask your notes (AI answers with citations) ----
+  api.get("/ask", (c) => c.json({ enabled: ASK.aiEnabled(ctx), provider: ASK.aiConfig(ctx).provider, model: ASK.aiConfig(ctx).model }));
+  api.post("/ask/sources", async (c) => {
+    const input = await json(c.req.raw, ASK.AskInput);
+    return c.json({ sources: ASK.findSources(ctx, actor(c), input.question, { notebookId: input.notebookId, noteIds: input.noteIds }).map(ASK.sourceView) });
+  });
+  api.post("/ask", async (c) => {
+    const input = await json(c.req.raw, ASK.AskInput);
+    if (!ASK.aiEnabled(ctx)) throw new HttpError(409, "not_configured", "Ask isn't set up yet. An admin can turn it on in Settings > AI.");
+    if (input.notebookId) NB.requireNotebook(ctx, actor(c), input.notebookId, "read");
+    const who = actor(c);
+    // Server-sent events: sources, then text and cite as the answer streams, then done (or error).
+    return streamSSE(c, async (stream) => {
+      const ac = new AbortController();
+      stream.onAbort(() => ac.abort());
+      try {
+        for await (const ev of ASK.ask(ctx, who, input, ac.signal)) {
+          await stream.writeSSE({ event: ev.type, data: JSON.stringify(ev) });
+          if (ac.signal.aborted) break;
+        }
+      } catch (e) {
+        const err = e instanceof HttpError ? { code: e.code, message: e.message } : { code: "error", message: e instanceof Error ? e.message : String(e) };
+        await stream.writeSSE({ event: "error", data: JSON.stringify({ type: "error", ...err }) });
+      }
+    });
+  });
+  api.get("/admin/ai", (c) => {
+    ACC.requireAdmin(actor(c));
+    return c.json(ASK.aiSettings(ctx));
+  });
+  api.put("/admin/ai", async (c) => {
+    ACC.requireAdmin(actor(c));
+    return c.json(ASK.updateAi(ctx, await json(c.req.raw, ASK.AiInput)));
   });
 
   api.get("/admin/files", async (c) => {

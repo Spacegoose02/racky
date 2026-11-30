@@ -414,6 +414,10 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX capture_hooks_user ON capture_hooks(user_id);
   `,
+  // 17: /ask is now the Ask page, so a notebook that used "ask" as its address moves to "ask-notebook".
+  `
+  UPDATE notebooks SET slug = 'ask-notebook' WHERE slug = 'ask' AND NOT EXISTS (SELECT 1 FROM notebooks WHERE slug = 'ask-notebook');
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

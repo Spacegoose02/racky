@@ -171,6 +171,17 @@ visibility are refused. Lists return their whole `content` instead of an `excerp
 - `POST /attachments/:id/transcribe` -> `{ text }` (audio only; 409 when no service is set up).
 - Admin: `GET`/`PUT /admin/transcription { url?, key?|null, model?, language? }` -> `{ url, model, language, hasKey, enabled }`.
 
+## Ask your notes (see docs/ai.md)
+- `GET /ask` -> `{ enabled, provider, model }`.
+- `POST /ask { question, notebookId?, noteIds?, history?: [{ role: "user"|"assistant", content }] }` -> 409 when no model is
+  set up; otherwise `text/event-stream` with these events, each `data` a JSON object with the same `type`:
+  `sources { sources: [{ n, noteId, notebookId, title, kind, updatedAt, file? }] }` first, then `text { text }` and
+  `cite { n, quote }` as the answer streams (a cite follows the text it backs; `n` points into `sources`), then
+  `done { stopReason, model }` or `error { code, message }` (`refused`, `auth`, `rate_limited`, `unreachable`, ...).
+- `POST /ask/sources { question, notebookId? }` -> `{ sources }`: which notes a question would use, without asking a model.
+- Admin: `GET`/`PUT /admin/ai { provider?: ""|"anthropic"|"openai", key?|null, url?, model?, effort? }` ->
+  `{ provider, url, model, effort, hasKey, enabled }`. The key is never returned.
+
 ## Database views
 Properties are front matter at the top of a note (`---\nstatus: Doing\ndue: 2026-12-03\n---`). The notebook stores
 their types and its saved views.

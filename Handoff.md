@@ -100,6 +100,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_BACKUP_INTERVAL_HOURS` | 24 | 0 disables |
 | `RACKY_BACKUP_KEEP` | 14 | snapshots kept in `/data/backups` (Settings > Backups can restore one in place) |
 | `RACKY_TRANSCRIBE_URL` / `_KEY` / `_MODEL` / `_LANGUAGE` | | speech-to-text fallback when Settings > Capture is empty (OpenAI-compatible) |
+| `RACKY_AI_PROVIDER` / `_KEY` / `_URL` / `_MODEL` / `_EFFORT` | | Ask fallback when Settings > AI is empty; `ANTHROPIC_API_KEY` alone also turns on Claude |
 | `RACKY_AUDIT_DAYS` | 365 | audit log entries older than this are dropped daily; 0 keeps everything |
 | `RACKY_PUBLIC_URL` | | e.g. `https://notes.sgiu.net` |
 | `RACKY_WEB_DIR` | `web/dist` if built (`/app/web` in Docker) | built web app to serve; SPA fallback for every non-API path |
@@ -267,7 +268,13 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    Chat (done: `services/bots.ts`): a plain chat webhook `/api/capture/chat/<token>` (Dendrop's "Save to Racky" button
    posts here, CORS open), Telegram (long-polling per hook, `/start <code>` links one chat), Discord (interactions
    endpoint, Ed25519-checked, `/note`, `/racky-link`, "Save to Racky" message action). See docs/capture.md.
-9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
+9. **AI** (done: `services/ask.ts`): `/ask` page, sidebar "Ask", and "Ask: …" in Ctrl+K for question-like input.
+   Retrieval is FTS (`notes_fts` + `attachment_fts`, any-word match, bm25) over notes the person can read, never
+   encrypted notebooks; long notes are cut to the parts around the words (`excerpt`), ~60k chars total. Admins pick
+   the model in Settings > AI: Claude through `@anthropic-ai/sdk` (default `claude-opus-5-5`, notes sent as `document`
+   blocks with `citations.enabled`, streamed `citations_delta` become `cite` events at the end of each text block;
+   server-side fallback on with `fallbacks: "default"`), or any OpenAI-compatible `/chat/completions` (Ollama, LM Studio)
+   asked to write `[n]`, which the server turns into the same `cite` events. `POST /api/ask` streams SSE. See docs/ai.md.
 10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.
 
 ## Open questions for the owner

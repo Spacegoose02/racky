@@ -65,6 +65,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       { id: "pinned", label: "Pinned notes", icon: "pin", run: go("/?pinned=true") },
       { id: "shared", label: "Shared with me", icon: "users", run: go("/?shared=1") },
       { id: "search", label: "Search", icon: "search", keywords: "find", run: go("/search") },
+      { id: "ask", label: "Ask your notes", icon: "spark", keywords: "ai question answer claude chat", run: go("/ask") },
       { id: "trash", label: "Trash", icon: "trash", keywords: "deleted", run: go("/trash") },
       { id: "settings", label: "Settings", icon: "gear", keywords: "account tokens users preferences", run: go("/settings") },
       ...saved.map((x) => ({ id: `saved-${x.id}`, label: x.name, hint: "Saved search", icon: "filter", keywords: `search filter ${x.query}`, run: go(`/search?q=${encodeURIComponent(x.query)}`) })),
@@ -92,7 +93,11 @@ function Palette({ onClose }: { onClose: () => void }) {
     const pages = (s ? titles.filter((t) => match(t.title)) : []).slice(0, 12).map((t) => ({ id: `n-${t.id}`, label: t.title, hint: t.nb, icon: "edit", run: go(`/n/${t.id}`) }));
     const seen = new Set(pages.map((p) => p.id));
     const text = found.filter((n) => !seen.has(`n-${n.id}`)).slice(0, 8).map((n) => ({ id: `f-${n.id}`, label: n.title, hint: "Contains your words", icon: "search", run: go(`/n/${n.id}`) }));
-    return s ? [...pages, ...cmds, ...books, ...tagItems, ...text] : [...cmds.slice(0, 10), ...books];
+    // Something that reads like a question can go straight to Ask.
+    const question = /\?$/.test(s) || s.split(/\s+/).length >= 4
+      ? [{ id: "ask-q", label: `Ask: ${q.trim()}`, hint: "Answer from your notes", icon: "spark", run: go(`/ask?q=${encodeURIComponent(q.trim())}`) }]
+      : [];
+    return s ? [...question, ...pages, ...cmds, ...books, ...tagItems, ...text] : [...cmds.slice(0, 10), ...books];
   }, [q, commands, notebooks, tags, titles, found]);
 
   useEffect(() => setSel(0), [q]);

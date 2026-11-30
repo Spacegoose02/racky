@@ -219,6 +219,9 @@ const net = {
   transcribe: (attachmentId: string) => request<{ text: string }>("POST", `/attachments/${attachmentId}/transcribe`).then((r) => r.text),
   transcription: () => request<TranscriptionSettings>("GET", "/admin/transcription"),
   saveTranscription: (b: { url?: string; key?: string | null; model?: string; language?: string }) => request<TranscriptionSettings>("PUT", "/admin/transcription", b),
+  askStatus: () => request<{ enabled: boolean; provider: string; model: string }>("GET", "/ask"),
+  aiSettings: () => request<AiSettings>("GET", "/admin/ai"),
+  saveAi: (b: Partial<Omit<AiSettings, "hasKey" | "enabled">> & { key?: string | null }) => request<AiSettings>("PUT", "/admin/ai", b),
 
   adminSettings: () => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("GET", "/admin/settings"),
   saveAdminSettings: (b: { onenoteClientId?: string }) => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("PUT", "/admin/settings", b),
@@ -439,6 +442,44 @@ export interface CaptureHook {
   createdAt: string; lastUsedAt: string | null; uses: number; lastError: string | null;
 }
 export interface CaptureOverview { notebookId: string | null; hooks: CaptureHook[]; transcription: boolean }
+export interface AiSettings { provider: "" | "anthropic" | "openai"; url: string; model: string; effort: "" | "low" | "medium" | "high" | "xhigh" | "max"; hasKey: boolean; enabled: boolean }
+export interface AskSource { n: number; noteId: string; notebookId: string; title: string; kind: string; updatedAt: string; file?: { id: string; filename: string } }
+export type AskEvent =
+  | { type: "sources"; sources: AskSource[] }
+  | { type: "text"; text: string }
+  | { type: "cite"; n: number; quote: string }
+  | { type: "done"; stopReason: string | null; model: string }
+  | { type: "error"; code: string; message: string };
+
+/** Ask a question about your notes. Calls onEvent as the answer streams in (server-sent events). */
+export async function askNotes(
+  body: { question: string; notebookId?: string; noteIds?: string[]; history?: { role: "user" | "assistant"; content: string }[] },
+  onEvent: (e: AskEvent) => void,
+  signal?: AbortSignal,
+) {
+  const headers: Record<string, string> = { "X-Racky-Source": "web", "Content-Type": "application/json", Accept: "text/event-stream" };
+  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  const res = await fetch(apiUrl("/api/ask"), { method: "POST", headers, body: JSON.stringify(body), credentials: "include", signal });
+  if (!res.ok || !res.body) {
+    const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+    throw new ApiError(res.status, data?.error ?? "error", data?.message ?? res.statusText);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    let i: number;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      if (data) { try { onEvent(JSON.parse(data) as AskEvent); } catch { /* ignore a malformed event */ } }
+    }
+  }
+}
 export interface TranscriptionSettings { url: string; model: string; language: string; hasKey: boolean; enabled: boolean }
 
 export function attachmentMarkdown(a: Attachment) {

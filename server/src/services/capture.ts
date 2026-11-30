@@ -333,9 +333,9 @@ export async function receiveEmail(ctx: Ctx, token: string, req: Request) {
  * Any OpenAI-compatible speech-to-text endpoint: OpenAI itself, Groq, or a local server such as
  * Speaches / faster-whisper-server / LocalAI. Admins set it in Settings; env vars are the fallback.
  */
-const setting = (ctx: Ctx, key: string) =>
+export const setting = (ctx: Ctx, key: string) =>
   (ctx.db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
-function putSetting(ctx: Ctx, key: string, value: string | null) {
+export function putSetting(ctx: Ctx, key: string, value: string | null) {
   if (value === null || value === "") ctx.db.prepare("DELETE FROM app_settings WHERE key = ?").run(key);
   else ctx.db.prepare("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
 }

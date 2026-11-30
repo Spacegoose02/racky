@@ -704,3 +704,26 @@ label.check input { width: auto; min-width: 0 !important; }
 .clip-page .clip-url { word-break: break-all; }
 .clip-modes { margin: 8px 0; }
 .capture h4 { margin: 12px 0 2px; font-size: 0.92rem; }
+
+/* Ask your notes */
+.ask-page .ask-turn { margin-bottom: 18px; }
+.ask-q { display: flex; gap: 8px; align-items: flex-start; font-weight: 600; margin: 0 0 8px 4px; }
+.ask-q svg { flex: none; margin-top: 3px; color: var(--accent); }
+.ask-a .md a[href*="?cite="] {
+  display: inline-block; min-width: 1.3em; padding: 0 4px; margin: 0 1px; border-radius: 6px; font-size: 0.72em; line-height: 1.5;
+  vertical-align: super; text-align: center; text-decoration: none; background: var(--panel-2); color: var(--accent); border: 1px solid var(--border);
+}
+.ask-a .md a[href*="?cite="]:hover { background: var(--accent); color: var(--accent-text); }
+.ask-thinking { animation: ask-pulse 1.4s ease-in-out infinite; }
+@keyframes ask-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .ask-thinking { animation: none; } }
+.ask-error { color: var(--danger); }
+.ask-sources { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+.ask-sources ol { margin: 6px 0 0; padding-left: 1.6em; }
+.ask-sources li { margin: 2px 0; }
+.ask-sources li:not(.cited) a { color: var(--muted); }
+.ask-box { position: sticky; bottom: 12px; padding: 10px; margin-top: 8px; }
+.ask-box textarea { width: 100%; resize: vertical; border: none; background: none; color: var(--text); font: inherit; outline: none; }
+.ask-box .row { align-items: center; gap: 8px; }
+.tiny { font-size: 0.75rem; }
+.center { text-align: center; }

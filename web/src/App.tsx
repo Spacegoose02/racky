@@ -4,6 +4,7 @@ import { StoreProvider, useStore } from "./store";
 import { Layout } from "./components/Layout";
 import { StreamPage } from "./pages/StreamPage";
 import { NotePage } from "./pages/NotePage";
+import { AskPage } from "./pages/AskPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignIn } from "./pages/SignIn";
@@ -15,7 +16,7 @@ import { GraphPage } from "./pages/GraphPage";
 import { SharePage } from "./pages/SharePage";
 import { ClipPage } from "./pages/ClipPage";
 
-const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph", "/clip"];
+const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph", "/clip", "/ask"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
 
 function Routed() {
@@ -64,6 +65,7 @@ function Routed() {
         <Route path="nb/:slug" element={<StreamPage />} />
         <Route path="n/:id" element={<NotePage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="ask" element={<AskPage />} />
         <Route path="kb" element={<KnowledgePage />} />
         <Route path="go" element={<GoPage />} />
         <Route path="today" element={<DailyPage />} />

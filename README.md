@@ -14,6 +14,7 @@ notes to Raccboard cards both ways.
 - **Writing (/ menu, callouts, columns, embeds, keys):** [docs/writing.md](docs/writing.md)
 - **End-to-end encrypted notebooks:** [docs/encryption.md](docs/encryption.md)
 - **Capture (web clipper, email, voice notes, Telegram, Discord, Dendrop):** [docs/capture.md](docs/capture.md)
+- **Ask your notes (AI answers with citations, Claude or a local model):** [docs/ai.md](docs/ai.md)
 - **Developers and agents:** [Handoff.md](Handoff.md)
 
 ```bash

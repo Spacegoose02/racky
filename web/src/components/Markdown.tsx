@@ -44,7 +44,7 @@ function FileLink({ href, children, ...rest }: ComponentProps<"a">) {
   if (href?.startsWith("/api/attachments/")) {
     return <a {...rest} href={fileUrl(href + "?download")} className="md-file">{children}</a>;
   }
-  if (href?.startsWith("/") && !href.startsWith("//")) return <Link to={href} className={rest.className}>{children}</Link>;
+  if (href?.startsWith("/") && !href.startsWith("//")) return <Link to={href} className={rest.className} title={rest.title}>{children}</Link>;
   const external = href && /^https?:/.test(href);
   return <a {...rest} href={href} {...(external ? { target: "_blank", rel: "noreferrer noopener" } : {})}>{children}</a>;
 }
