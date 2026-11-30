@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, timeAgo, canWrite, type Note } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "./Markdown";
+import { isCipher } from "../crypto";
 import { Icon } from "./Icon";
 import { snippetParts } from "../util";
 
@@ -93,6 +94,9 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
           <p>{snippetParts(note.snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
         </div>
       ) : (
+        isCipher(body) ? (
+          <p className="muted"><Icon name="lock" size={14} /> Encrypted. Unlock the notebook to read it.</p>
+        ) :
         <div onDoubleClick={() => writable && nav(`/n/${note.id}`)}>
           <Markdown
             notebookId={note.notebookId}

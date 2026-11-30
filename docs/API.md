@@ -143,6 +143,12 @@ Filters: `#tag` / `tag:x`, `-#tag`, `notebook:slug` (or `nb:`, title works too),
 `priority!=low`, `due=` (has any value). A query of only filters lists matching notes, newest first.
 `query.unknown` lists anything that looked like a filter but wasn't one.
 
+## End-to-end encrypted notebooks
+`POST /notebooks` takes `encryption: { v: 1, kdf: "PBKDF2-SHA256", iter, salt, check }` (only when creating; see
+docs/encryption.md). Notes in such a notebook must have `content` and `title` that start `racky-e2e:v1:`, or the
+request is refused (400). They are left out of search, and comments, attachments, share links and public
+visibility are refused. Lists return their whole `content` instead of an `excerpt`.
+
 ## Database views
 Properties are front matter at the top of a note (`---\nstatus: Doing\ndue: 2026-12-03\n---`). The notebook stores
 their types and its saved views.

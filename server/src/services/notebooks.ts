@@ -14,6 +14,7 @@ export interface NotebookRow {
   updated_at: string;
   deleted_at: string | null;
   seq: number;
+  encryption: string | null;
 }
 
 export type Role = "owner" | "editor" | "commenter" | "viewer";
@@ -32,6 +33,7 @@ export const notebookView = (n: NotebookRow, role?: Role | null) => ({
   updatedAt: n.updated_at,
   deletedAt: n.deleted_at,
   seq: n.seq,
+  encryption: n.encryption ? (JSON.parse(n.encryption) as z.infer<typeof Encryption>) : null,
   ...(role ? { role } : {}),
 });
 
@@ -41,6 +43,18 @@ export const NotebookCreate = z.object({
   description: z.string().max(5000).optional(),
   visibility: z.enum(["private", "shared", "public"]).optional(),
 });
+/**
+ * How a browser checks a passphrase for an end-to-end encrypted notebook: PBKDF2-SHA256 with this salt and
+ * iteration count gives an AES-GCM key; `check` is a known text encrypted with it. The key never reaches the server.
+ */
+export const Encryption = z.object({
+  v: z.literal(1),
+  kdf: z.literal("PBKDF2-SHA256"),
+  iter: z.number().int().min(100_000).max(10_000_000),
+  salt: z.string().regex(/^[A-Za-z0-9+/=]{16,64}$/),
+  check: z.string().startsWith("racky-e2e:v1:").max(400),
+});
+export const NotebookCreateFull = NotebookCreate.extend({ encryption: Encryption.optional() });
 export const NotebookUpdate = NotebookCreate.partial();
 
 /**
@@ -108,17 +122,19 @@ export function listNotebooks(ctx: Ctx, actor: Actor) {
   return rows.map((r) => notebookView(r, roleFor(ctx, actor, r)));
 }
 
-export function createNotebook(ctx: Ctx, actor: Actor, input: z.infer<typeof NotebookCreate>) {
+export function createNotebook(ctx: Ctx, actor: Actor, input: z.infer<typeof NotebookCreateFull>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
+  if (input.encryption && input.visibility === "public") throw badRequest("an encrypted notebook can't be public");
   const id = newId();
   const ts = now();
   const slug = uniqueSlug(ctx, input.slug ?? input.title, undefined, input.slug === undefined);
   ctx.db
     .prepare(
-      `INSERT INTO notebooks (id, owner_id, slug, title, description, visibility, created_at, updated_at, seq)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO notebooks (id, owner_id, slug, title, description, visibility, created_at, updated_at, seq, encryption)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
     )
-    .run(id, actor.user.id, slug, input.title, input.description ?? "", input.visibility ?? "private", ts, ts, nextSeq(ctx.db));
+    .run(id, actor.user.id, slug, input.title, input.description ?? "", input.visibility ?? "private", ts, ts, nextSeq(ctx.db),
+      input.encryption ? JSON.stringify(input.encryption) : null);
   return getNotebook(ctx, actor, id);
 }
 
@@ -129,6 +145,7 @@ export function getNotebook(ctx: Ctx, actor: Actor | null, idOrSlug: string) {
 
 export function updateNotebook(ctx: Ctx, actor: Actor, idOrSlug: string, patch: z.infer<typeof NotebookUpdate>) {
   const { nb } = requireNotebook(ctx, actor, idOrSlug, "owner");
+  if (nb.encryption && patch.visibility === "public") throw badRequest("an encrypted notebook can't be public");
   const slug = patch.slug !== undefined ? uniqueSlug(ctx, patch.slug, nb.id) : nb.slug;
   ctx.db
     .prepare(

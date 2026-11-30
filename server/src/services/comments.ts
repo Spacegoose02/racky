@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Actor, Ctx, User } from "./context.js";
 import { requireNote } from "./notes.js";
 import { canComment } from "./notebooks.js";
-import { forbidden, newId, notFound, now } from "../util.js";
+import { badRequest, forbidden, isCipher, newId, notFound, now } from "../util.js";
 
 /**
  * Comments on notes, one level of replies, and @mentions.
@@ -62,6 +62,7 @@ export function addComment(ctx: Ctx, actor: Actor, noteId: string, input: z.infe
   if (actor.scope === "read") throw forbidden("token is read-only");
   const { note, role } = requireNote(ctx, actor, noteId, "read");
   if (!canComment(role)) throw forbidden("you can read this note but not comment on it");
+  if (isCipher(note.content)) throw badRequest("comments aren't available in encrypted notebooks (they would not be encrypted)");
   let parentId: string | null = null;
   if (input.parentId) {
     const parent = getRow(ctx, input.parentId);

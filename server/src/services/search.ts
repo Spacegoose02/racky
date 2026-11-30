@@ -142,6 +142,8 @@ export function smartSearch(ctx: Ctx, actor: Actor, q: string, opts: { notebookI
   const where: string[] = [READABLE_NOTE_SQL()];
   const binds: unknown[] = [...readableNoteBinds(actor)];
   where.push(p.trash ? "n.deleted_at IS NOT NULL" : "n.deleted_at IS NULL");
+  // The server can't read encrypted notebooks, so it can't search them (the browser can, see web/src/crypto.ts).
+  where.push("n.notebook_id NOT IN (SELECT id FROM notebooks WHERE encryption IS NOT NULL)");
 
   const nbIds = [...(opts.notebookId ? [opts.notebookId] : []), ...p.notebooks].map((ref) => findNotebook(ctx, actor, ref));
   for (const id of nbIds) { where.push("n.notebook_id = ?"); binds.push(id); }

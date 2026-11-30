@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Actor, Ctx } from "./context.js";
-import { HttpError, forbidden, newId, notFound, now } from "../util.js";
+import { HttpError, forbidden, newId, notFound, now, badRequest } from "../util.js";
 import { requireNote, type NoteRow } from "./notes.js";
 import { isPublic } from "./publicPages.js";
 import type { NotebookRow } from "./notebooks.js";
@@ -55,7 +55,10 @@ export async function saveAttachment(
   opts: { noteId?: string | null; filename: string; mime?: string | null; body: ReadableStream<Uint8Array> | null; declaredSize?: number },
 ) {
   if (actor.scope === "read") throw forbidden("token is read-only");
-  if (opts.noteId) requireNote(ctx, actor, opts.noteId, "write");
+  if (opts.noteId) {
+    const { nb } = requireNote(ctx, actor, opts.noteId, "write");
+    if (nb.encryption) throw badRequest("files can't be added to encrypted notebooks yet (they would be stored unencrypted)");
+  }
   const limit = ctx.config.maxUploadBytes;
   if (opts.declaredSize !== undefined && opts.declaredSize > limit) throw new HttpError(413, "too_large", `max upload is ${limit} bytes`);
   if (!opts.body) throw new HttpError(400, "bad_request", "empty body");

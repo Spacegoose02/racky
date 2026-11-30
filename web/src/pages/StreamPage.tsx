@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { api, type DbView, type Note, canWrite } from "../api";
 import { DatabaseView, ViewTabs } from "../components/DatabaseView";
+import { LockButton, UnlockCard, useKeysVersion } from "../components/Unlock";
+import { hasKey, isCipher } from "../crypto";
 import { useStore } from "../store";
 import { Composer } from "../components/Composer";
 import { NoteCard } from "../components/NoteCard";
@@ -24,6 +26,9 @@ export function StreamPage({ trash }: { trash?: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editNb, setEditNb] = useState(false);
+  // An encrypted notebook shows its notes once unlocked; unlocking reloads the list, decrypted.
+  const keys = useKeysVersion();
+  const locked = !!nb?.encryption && !hasKey(nb.id);
   // Saved database views of this notebook (table, board, calendar); ?view=<id> opens one.
   const [views, setViews] = useState<DbView[]>([]);
   const viewId = params.get("view");
@@ -48,7 +53,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         setLoading(false);
       }
     },
-    [nb, slug, tag, pinned, shared, trash, toast],
+    [nb, slug, tag, pinned, shared, trash, toast, keys],
   );
 
   useEffect(() => { load(); }, [load]);
@@ -83,13 +88,16 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         {nb && nb.role === "owner" && (
           <button className="icon-btn" title="Notebook settings" onClick={() => setEditNb(true)}><Icon name="gear" /></button>
         )}
-        {nb && canWrite(nb.role) && <TemplateButton notebookId={nb.id} />}
+        {nb && canWrite(nb.role) && !nb.encryption && <TemplateButton notebookId={nb.id} />}
+        {nb?.encryption && <span className="chip small" title="End-to-end encrypted"><Icon name="lock" size={13} /> Encrypted</span>}
+        {nb?.encryption && <LockButton notebookId={nb.id} />}
         {nb?.visibility === "public" && (
           <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer"><Icon name="globe" size={13} /> Public page</a>
         )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
-      {nb && !tag && (views.length > 0 || canWrite(nb.role)) && (
+      {locked && nb && <UnlockCard notebook={nb} />}
+      {nb && !tag && !nb.encryption && (views.length > 0 || canWrite(nb.role)) && (
         <ViewTabs notebookId={nb.id} views={views} active={activeView?.id ?? null} canEdit={canWrite(nb.role)} onPick={pickView}
           onCreated={(v) => { setViews((vs) => (vs.some((x) => x.id === v.id) ? vs.map((x) => (x.id === v.id ? v : x)) : [...vs, v])); pickView(v.id); }} />
       )}
@@ -99,14 +107,14 @@ export function StreamPage({ trash }: { trash?: boolean }) {
           onViewDeleted={() => { setViews((vs) => vs.filter((x) => x.id !== activeView.id)); pickView(null); }} />
       ) : (<>
       {nb && !tag && <PageTree notebookId={nb.id} title="Pages" />}
-      {!trash && !pinned && !shared && (canWrite(nb?.role)) && (
+      {!trash && !pinned && !shared && !locked && (!nb || canWrite(nb.role)) && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}
-      {pinnedNotes.map((n) => <NoteCard key={n.id} note={n} onChange={onChange(n.id)} />)}
+      {pinnedNotes.map((n) => <NoteCard key={`${n.id}:${isCipher(n.content) ? "locked" : "open"}`} note={n} onChange={onChange(n.id)} />)}
       {groups.map((g) => (
         <section key={g.label}>
           <h2 className="day">{g.label}</h2>
-          {g.items.map((n) => <NoteCard key={n.id} note={n} trash={trash} onChange={onChange(n.id)} />)}
+          {g.items.map((n) => <NoteCard key={`${n.id}:${isCipher(n.content) ? "locked" : "open"}`} note={n} trash={trash} onChange={onChange(n.id)} />)}
         </section>
       ))}
       {!loading && notes.length === 0 && (

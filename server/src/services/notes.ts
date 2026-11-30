@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { nextSeq } from "../db.js";
-import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, slugify } from "../util.js";
+import { badRequest, deriveTitle, extractTags, forbidden, isCipher, newId, notFound, now, slugify } from "../util.js";
 import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteShareRole } from "./sharing.js";
 import { setLinks } from "./links.js";
@@ -49,7 +49,8 @@ export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {})
     notebookId: n.notebook_id,
     slug: n.slug,
     title: n.title,
-    ...(opts.content === false ? { excerpt: n.content.slice(0, 280) } : { content: n.content }),
+    // An encrypted note can't be cut short (the browser couldn't decrypt half of it): lists get it whole.
+    ...(opts.content === false && !isCipher(n.content) ? { excerpt: n.content.slice(0, 280) } : { content: n.content }),
     tags,
     pinned: !!n.pinned,
     kind: n.kind,
@@ -181,11 +182,28 @@ function addRevision(ctx: Ctx, n: { id: string; version: number; title: string; 
     .run(n.id, n.version, n.title, n.content, userId, source, conflict ? 1 : 0, now());
 }
 
+/**
+ * End-to-end encrypted notebooks only take text the browser already encrypted. The server can't read it,
+ * so it doesn't look inside: no tags, links, properties or mentions, and the address is made from the id.
+ */
+function checkEncrypted(nb: NotebookRow, content: string, title: string | undefined, visibility?: string) {
+  if (!nb.encryption) {
+    if (isCipher(content)) throw badRequest("encrypted text can only go in an encrypted notebook");
+    return false;
+  }
+  if (content !== "" && !isCipher(content))
+    throw badRequest("this notebook is end-to-end encrypted: open it in the Racky app or web app and unlock it to write here");
+  if (title && !isCipher(title)) throw badRequest("in an encrypted notebook the title must be encrypted too");
+  if (visibility === "public") throw badRequest("a note in an encrypted notebook can't be public");
+  return true;
+}
+
 export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCreate>, source: Source = "api") {
   const { nb } = requireNotebook(ctx, actor, input.notebookId, "write");
   const id = input.id ?? newId();
   if (input.id && rawNote(ctx, input.id)) throw badRequest("a note with that id already exists");
-  const title = input.title || deriveTitle(input.content);
+  const enc = checkEncrypted(nb, input.content, input.title, input.visibility);
+  const title = input.title || (enc ? "Encrypted note" : deriveTitle(input.content));
   const parentId = checkParent(ctx, nb.id, input.parentId);
   const ts = now();
   ctx.db.transaction(() => {
@@ -198,7 +216,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
         id,
         nb.id,
         actor.user.id,
-        uniqueNoteSlug(ctx, nb.id, input.slug || title),
+        uniqueNoteSlug(ctx, nb.id, enc ? `note-${id.slice(-10)}` : input.slug || title),
         title,
         input.content,
         input.pinned ? 1 : 0,
@@ -211,12 +229,14 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
         parentId,
         input.position ?? null,
       );
-    setTags(ctx, id, input.content);
-    claimAttachments(ctx, id, actor.user.id, input.content);
-    setLinks(ctx, id, input.content);
-    indexProps(ctx, id, input.content);
+    if (!enc) {
+      setTags(ctx, id, input.content);
+      claimAttachments(ctx, id, actor.user.id, input.content);
+      setLinks(ctx, id, input.content);
+      indexProps(ctx, id, input.content);
+    }
     addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
-    notifyNoteMentions(ctx, actor, id, "", input.content);
+    if (!enc) notifyNoteMentions(ctx, actor, id, "", input.content);
   })();
   return noteView(ctx, rawNote(ctx, id)!);
 }
@@ -273,13 +293,19 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
     notebookId = requireNotebook(ctx, actor, patch.notebookId, "write").nb.id;
   }
   const moved = notebookId !== note.notebook_id;
+  const target = moved ? (ctx.db.prepare("SELECT * FROM notebooks WHERE id = ?").get(notebookId) as NotebookRow) : curNb;
+  if (moved && !!target.encryption !== !!curNb.encryption)
+    throw badRequest("notes can't move between an encrypted notebook and a normal one (copy the text instead)");
+  if (moved && target.encryption && target.id !== curNb.id) throw badRequest("each encrypted notebook has its own key; notes can't move between them");
   // Moving to another notebook takes the page out of its parent; its sub-pages stay behind at the top level.
   const parentId = patch.parentId !== undefined ? checkParent(ctx, notebookId, patch.parentId, note.id) : moved ? null : note.parent_id;
   const position = patch.position !== undefined ? patch.position : note.position;
   const conflict = patch.baseVersion !== undefined && patch.baseVersion !== note.version;
   const content = patch.content ?? note.content;
-  const title =
-    patch.title !== undefined ? patch.title || deriveTitle(content) : patch.content !== undefined && note.title === deriveTitle(note.content) ? deriveTitle(content) : note.title;
+  const enc = checkEncrypted(target, content, patch.title, patch.visibility);
+  const title = enc
+    ? patch.title || note.title
+    : patch.title !== undefined ? patch.title || deriveTitle(content) : patch.content !== undefined && note.title === deriveTitle(note.content) ? deriveTitle(content) : note.title;
   const textChanged = content !== note.content || title !== note.title;
   const version = textChanged ? note.version + 1 : note.version;
   // In the web editor the address follows the title while it is still the automatic one and
@@ -287,7 +313,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
   const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
   // Only while typing in the web editor: API, MCP and file writes keep their address stable.
-  const followTitle = source === "web" && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
+  const followTitle = !enc && source === "web" && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
   const slug =
     patch.slug !== undefined || notebookId !== note.notebook_id || followTitle
       ? uniqueNoteSlug(ctx, notebookId, patch.slug || (followTitle ? title : note.slug), note.id)
@@ -321,12 +347,14 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
       for (const k of kids) upd.run(nextSeq(ctx.db), k.id);
     }
     if (textChanged) {
-      setTags(ctx, note.id, content);
-      claimAttachments(ctx, note.id, actor.user.id, content);
-      setLinks(ctx, note.id, content);
-      indexProps(ctx, note.id, content);
+      if (!enc) {
+        setTags(ctx, note.id, content);
+        claimAttachments(ctx, note.id, actor.user.id, content);
+        setLinks(ctx, note.id, content);
+        indexProps(ctx, note.id, content);
+      }
       addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
-      if (content !== note.content) notifyNoteMentions(ctx, actor, note.id, note.content, content);
+      if (!enc && content !== note.content) notifyNoteMentions(ctx, actor, note.id, note.content, content);
     }
   })();
   return { note: noteView(ctx, rawNote(ctx, note.id)!), conflict };

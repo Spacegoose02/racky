@@ -117,6 +117,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
 `note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views),
 `audit_log` (every change and sign-in), `share_links` (hashed tokens, optional expiry, revocable).
+`notebooks.encryption` (JSON: salt, rounds, check) marks an end-to-end encrypted notebook.
 Roles: owner, editor, commenter (read + comment), viewer (read only). Migration 14 turned old viewers into commenters.
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
@@ -252,8 +253,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
 7. **Trust and safety**: audit log (done: `services/audit.ts`, an `api` middleware names actions from routes, MCP tools
    wrapped in `mcp.ts`; notebook Activity and Settings > Audit log); comment-only access (done: `commenter` role) and
    expiring share links (done: `services/shareLinks.ts`, `/s/<token>`); one-click restore (done: `restoreBackup` in
-   `backup.ts` swaps `ctx.db` in place); end-to-end encrypted private notebooks (next; these can't be searched on the
-   server or read by agents).
+   `backup.ts` swaps `ctx.db` in place); end-to-end encrypted notebooks (done: `web/src/crypto.ts`, `api.ts`
+   `withE2E` encrypts note writes and decrypts every answer; the server refuses plain text there and skips
+   indexing; see docs/encryption.md. Not yet: changing the passphrase, encrypted attachments).
 8. **Capture**: web clipper browser extension; email-to-note; Telegram and Discord capture; voice notes with transcription.
 9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
 10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.

@@ -283,7 +283,7 @@ export function createApp(ctx: Ctx) {
 
   // Notebooks
   api.get("/notebooks", (c) => c.json({ notebooks: NB.listNotebooks(ctx, actor(c)) }));
-  api.post("/notebooks", async (c) => c.json(NB.createNotebook(ctx, actor(c), await json(c.req.raw, NB.NotebookCreate)), 201));
+  api.post("/notebooks", async (c) => c.json(NB.createNotebook(ctx, actor(c), await json(c.req.raw, NB.NotebookCreateFull)), 201));
   api.get("/notebooks/:id", (c) => c.json(NB.getNotebook(ctx, actor(c), c.req.param("id"))));
   api.patch("/notebooks/:id", async (c) =>
     c.json(NB.updateNotebook(ctx, actor(c), c.req.param("id"), await json(c.req.raw, NB.NotebookUpdate))),

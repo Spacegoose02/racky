@@ -51,6 +51,10 @@ export function createLink(ctx: Ctx, actor: Actor, input: z.infer<typeof LinkCre
   let notebookId: string | null = null;
   if (input.notebookId) notebookId = requireNotebook(ctx, actor, input.notebookId, "owner").nb.id;
   canManage(ctx, actor, { note_id: input.noteId ?? null, notebook_id: notebookId });
+  const encrypted = ctx.db
+    .prepare("SELECT 1 FROM notebooks WHERE encryption IS NOT NULL AND id = COALESCE(?, (SELECT notebook_id FROM notes WHERE id = ?))")
+    .get(notebookId, input.noteId ?? null);
+  if (encrypted) throw badRequest("encrypted notebooks can't be shared by link: the server can't read them to show them");
   const token = "rks_" + newToken().replace(/^rk_/, "");
   const id = newId();
   const expires = input.expiresInDays ? new Date(Date.now() + input.expiresInDays * 86400_000).toISOString() : null;

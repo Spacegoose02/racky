@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import { People } from "./People";
 import { SiteSettings } from "./SiteSettings";
 import { ActivityList, ShareLinks } from "./ShareLinks";
+import { newEncryption, setKey } from "../crypto";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -16,6 +17,12 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
   const [description, setDescription] = useState(notebook?.description ?? "");
   const [visibility, setVisibility] = useState<Visibility>(notebook?.visibility ?? "private");
   const [busy, setBusy] = useState(false);
+  // End-to-end encryption can only be chosen when the notebook is made.
+  const [encrypt, setEncrypt] = useState(false);
+  const [pass, setPass] = useState("");
+  const [pass2, setPass2] = useState("");
+  const [understood, setUnderstood] = useState(false);
+  const encReady = !encrypt || (pass.length >= 10 && pass === pass2 && understood);
   const origin = serverOrigin();
   const fileRef = useRef<HTMLInputElement>(null);
   const isOwner = !notebook || notebook.role === "owner";
@@ -42,7 +49,13 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
     setBusy(true);
     try {
       const body = { title: title.trim(), description, visibility, ...(slug.trim() ? { slug: slug.trim() } : {}) };
-      const nb = notebook ? await api.updateNotebook(notebook.id, body) : await api.createNotebook(body);
+      let nb: Notebook;
+      if (notebook) nb = await api.updateNotebook(notebook.id, body);
+      else if (encrypt) {
+        const { encryption, key } = await newEncryption(pass);
+        nb = await api.createNotebook({ ...body, visibility: visibility === "public" ? "private" : visibility, encryption });
+        await setKey(nb.id, key);
+      } else nb = await api.createNotebook(body);
       await refresh();
       onClose();
       nav(`/nb/${nb.slug}`);
@@ -74,9 +87,24 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
           <select disabled={!isOwner} value={visibility} onChange={(e) => setVisibility(e.target.value as Visibility)}>
             <option value="private">Private: only you</option>
             <option value="shared">Shared: you and the people below</option>
-            <option value="public">Public: anyone with the link (good for setup guides)</option>
+            {!encrypt && !notebook?.encryption && <option value="public">Public: anyone with the link (good for setup guides)</option>}
           </select>
         </label>
+        {!notebook && (
+          <div className="transfer">
+            <label className="check"><input type="checkbox" checked={encrypt} onChange={(e) => { setEncrypt(e.target.checked); if (e.target.checked && visibility === "public") setVisibility("private"); }} /> <b className="small"><Icon name="lock" size={13} /> End-to-end encrypted</b></label>
+            {encrypt && (
+              <>
+                <span className="muted small">Notes are encrypted in your browser with this passphrase before they reach the server. The server, backups and AI agents only ever see scrambled text. People you share the notebook with need the passphrase too. Search, comments, files, public pages and share links don't work in encrypted notebooks.</span>
+                <input type="password" autoComplete="new-password" placeholder="Passphrase (10+ characters)" value={pass} onChange={(e) => setPass(e.target.value)} />
+                <input type="password" autoComplete="new-password" placeholder="Passphrase again" value={pass2} onChange={(e) => setPass2(e.target.value)} />
+                {pass2 && pass !== pass2 && <span className="error small">The passphrases don't match.</span>}
+                <label className="check small"><input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} /> I understand that if I forget it, nobody can recover these notes.</label>
+              </>
+            )}
+          </div>
+        )}
+        {notebook?.encryption && <p className="muted small"><Icon name="lock" size={13} /> End-to-end encrypted. Everyone you share it with needs the passphrase.</p>}
         {notebook && (
           <div className="transfer">
             <b className="small">People</b>
@@ -101,7 +129,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
             />
           </div>
         )}
-        {notebook && isOwner && (
+        {notebook && isOwner && !notebook.encryption && (
           <details className="transfer">
             <summary><b className="small">Share links</b> <span className="muted small">read-only links for people without an account</span></summary>
             <ShareLinks notebookId={notebook.id} />
@@ -123,7 +151,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
           {notebook && isOwner && <button className="btn danger" onClick={remove}>Delete</button>}
           <span className="grow" />
           <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={busy || !title.trim() || !isOwner} onClick={save}>{notebook ? "Save" : "Create"}</button>
+          <button className="btn primary" disabled={busy || !title.trim() || !isOwner || !encReady} onClick={save}>{notebook ? "Save" : "Create"}</button>
         </div>
       </div>
     </div>

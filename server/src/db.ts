@@ -392,6 +392,11 @@ const MIGRATIONS: string[] = [
   UPDATE notebook_members SET role = 'commenter' WHERE role = 'viewer';
   UPDATE note_shares SET role = 'commenter' WHERE role = 'viewer';
   `,
+  // 15: end-to-end encrypted notebooks. The server keeps only what a browser needs to check a passphrase
+  // (salt, iterations, and a known text encrypted with the key); notes arrive and stay encrypted.
+  `
+  ALTER TABLE notebooks ADD COLUMN encryption TEXT;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

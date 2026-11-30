@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RaccboardCards } from "../components/RaccboardCards";
 import { ShareLinks } from "../components/ShareLinks";
+import { LockButton, UnlockCard, useKeysVersion } from "../components/Unlock";
+import { isCipher } from "../crypto";
 import { People } from "../components/People";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { slugify } from "../util";
@@ -48,10 +50,12 @@ export function NotePage() {
   // Notes shared directly with you come with their own access; otherwise the notebook decides.
   const readOnly = note?.access ? !canWrite(note.access) : !nb || !canWrite(nb.role);
 
+  // Unlocking an encrypted notebook reloads the note, now readable.
+  const keys = useKeysVersion();
   useEffect(() => {
     setNote(null);
     api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); setOpenComments(n.openComments ?? 0); }).catch((e) => setError(e.message));
-  }, [id]);
+  }, [id, keys]);
   useEffect(() => { if (focusComment) setPanel("comments"); }, [focusComment]);
   /** Open comments, quoting whatever is selected in the editor or the preview. */
   const openCommentsPanel = () => {
@@ -129,6 +133,14 @@ export function NotePage() {
 
   if (error) return <div className="page"><p className="muted">{error}</p><Link to="/">Back</Link></div>;
   if (!note) return <div className="page"><p className="muted">Loading…</p></div>;
+  if (isCipher(note.content)) {
+    return (
+      <div className="page">
+        {nb ? <UnlockCard notebook={nb} /> : <p className="muted">This note is end-to-end encrypted.</p>}
+      </div>
+    );
+  }
+  const encrypted = !!nb?.encryption;
 
   return (
     <div className={`editor-page ${panel ? "with-panel" : ""}`}>
@@ -145,11 +157,14 @@ export function NotePage() {
             ))}
           </div>
           {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
-          {!readOnly && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
+          {!readOnly && !encrypted && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
+          {encrypted && <LockButton notebookId={nb!.id} />}
           <ExportMenu note={note} title={title} content={content} />
-          <button className={`icon-btn badge-btn ${panel === "comments" ? "on" : ""}`} title="Comments (select text first to comment on it)" onMouseDown={(e) => e.preventDefault()} onClick={openCommentsPanel}>
-            <Icon name="chat" />{openComments > 0 && <span className="badge">{openComments}</span>}
-          </button>
+          {!encrypted && (
+            <button className={`icon-btn badge-btn ${panel === "comments" ? "on" : ""}`} title="Comments (select text first to comment on it)" onMouseDown={(e) => e.preventDefault()} onClick={openCommentsPanel}>
+              <Icon name="chat" />{openComments > 0 && <span className="badge">{openComments}</span>}
+            </button>
+          )}
           <button className={`icon-btn ${panel === "history" ? "on" : ""}`} title="History" onClick={() => setPanel(panel === "history" ? null : "history")}><Icon name="history" /></button>
           <button className={`icon-btn ${panel === "details" ? "on" : ""}`} title="Details" onClick={() => setPanel(panel === "details" ? null : "details")}><Icon name="more" /></button>
         </div>
@@ -468,7 +483,7 @@ function NoteSharing({ note }: { note: Note }) {
         onSet={async (id, role) => setShares(await api.setNoteShare(note.id, id, role))}
         onRemove={async (id) => { await api.removeNoteShare(note.id, id); setShares((s) => s.filter((x) => x.id !== id)); }}
       />
-      {canManage && (
+      {canManage && !nb?.encryption && (
         <>
           <h3>Share links</h3>
           <ShareLinks noteId={note.id} />

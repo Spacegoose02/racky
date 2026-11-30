@@ -1,4 +1,5 @@
 import type { PropDef, PropValue } from "./props";
+import { decryptDeep, encryptNoteWrite, noteNotebook, type Encryption } from "./crypto";
 // Thin client for the Racky server API. Same origin in the browser; the Tauri apps
 // will set a server URL and an API token (stored in localStorage here).
 
@@ -12,7 +13,7 @@ export interface User { id: string; username: string; email: string | null; disp
 export type Visibility = "private" | "shared" | "public";
 export interface Notebook {
   id: string; slug: string; title: string; description: string; visibility: Visibility;
-  ownerId: string; createdAt: string; updatedAt: string; role?: Role;
+  ownerId: string; createdAt: string; updatedAt: string; role?: Role; encryption?: Encryption | null;
 }
 export type NoteKind = "note" | "memo" | "guide";
 export interface Note {
@@ -374,7 +375,7 @@ export async function signOutDevice() {
 }
 
 let myId = "";
-export const api = {
+const baseApi = {
   ...net,
   me: () => orLocal(net.me, offlineRead.me, async (m) => { myId = m.user.id; if (offlineEnabled) await saveMe(m); }),
   notebooks: () => orLocal(net.notebooks, offlineRead.notebooks, offlineEnabled ? rememberNotebooks : undefined),
@@ -393,6 +394,27 @@ export const api = {
   untrash: (id: string) =>
     orLocal(() => net.untrash(id), async () => { await deleteLocal(id, true); return offlineRead.note(id); }),
 };
+
+/**
+ * Every call goes through here: answers are decrypted where this device holds the notebook's key
+ * (end-to-end encrypted notebooks), and note text for those notebooks is encrypted before it leaves.
+ */
+type BaseApi = typeof baseApi;
+function withE2E(a: BaseApi): BaseApi {
+  const out: Record<string, unknown> = {};
+  for (const [k, f] of Object.entries(a)) {
+    out[k] = typeof f !== "function" ? f : async (...args: unknown[]) => {
+      if (k === "createNote") args[0] = await encryptNoteWrite((args[0] as { notebookId: string }).notebookId, args[0] as object);
+      if (k === "updateNote") {
+        const b = args[1] as { notebookId?: string };
+        args[1] = await encryptNoteWrite(b.notebookId ?? noteNotebook.get(args[0] as string), b);
+      }
+      return decryptDeep(await (f as (...x: unknown[]) => Promise<unknown>)(...args));
+    };
+  }
+  return out as BaseApi;
+}
+export const api = withE2E(baseApi);
 
 /** Markdown to insert for an uploaded file. */
 export function attachmentMarkdown(a: Attachment) {

@@ -675,3 +675,11 @@ label.stack { display: grid; gap: 6px; }
 .docs.docs-single { grid-template-columns: minmax(0, 1fr) 220px; }
 .docs.docs-single .docs-main { margin: 0 auto; }
 @media (max-width: 1100px) { .docs.docs-single { grid-template-columns: 1fr; } }
+
+/* End-to-end encrypted notebooks */
+.unlock { display: flex; flex-direction: column; gap: 10px; max-width: 520px; margin: 0 auto 16px; }
+.unlock.compact { margin: 0 0 12px; }
+.unlock-head { display: flex; gap: 8px; align-items: center; }
+.unlock .row input { flex: 1; min-width: 0 !important; }
+label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
+label.check input { width: auto; min-width: 0 !important; }

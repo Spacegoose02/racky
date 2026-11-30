@@ -15,6 +15,8 @@ const INSTRUCTIONS = `Racky is the user's self-hosted notebook and knowledge bas
 - Notes are markdown, live in notebooks, and carry #tags (nested like #work/racky).
 - Refer to a note by its id or by "<notebook-slug>/<note-slug>", e.g. "racky/agents-md".
 - Shared agent files (AGENTS.md, CLAUDE.md, handoff notes) live in a notebook named after the project.
+- Notebooks with "encryption" set are end-to-end encrypted: their notes are unreadable text starting "racky-e2e:" and
+  can't be searched or written here. Tell the user to open them in Racky instead of guessing their contents.
   Use get_project_context first, and write_note to save them back. Every write is kept in history.
 - Edits are last-write-wins: pass base_version from read_note; if someone else changed the note meanwhile
   your write still wins but the response says conflict=true and the other text stays in history.

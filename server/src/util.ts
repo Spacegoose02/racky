@@ -55,6 +55,10 @@ export function extractTags(markdown: string): string[] {
   return [...tags].sort();
 }
 
+/** Text encrypted in the browser for an end-to-end encrypted notebook: "racky-e2e:v1:<notebook id>:<base64>". */
+export const E2E_PREFIX = "racky-e2e:v1:";
+export const isCipher = (s: string | null | undefined) => !!s && s.startsWith(E2E_PREFIX);
+
 export function deriveTitle(content: string): string {
   // Front matter (--- key: value ---) holds properties, not the title.
   const body = content.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
