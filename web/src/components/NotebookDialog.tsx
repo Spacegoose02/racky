@@ -101,7 +101,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
         )}
         {notebook && (
           <div className="transfer">
-            <span className="muted small">Markdown files, a zip of them, an Obsidian vault, or a OneNote export converted to Markdown.</span>
+            <span className="muted small">Markdown files, a zip of them, or an Obsidian vault. For OneNote, use Settings, Import from OneNote.</span>
             <div className="row">
               <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Import</button>
               <button className="btn small" onClick={() => api.downloadExport(notebook.id).catch((e) => toast((e as Error).message))}><Icon name="download" size={14} /> Export zip</button>

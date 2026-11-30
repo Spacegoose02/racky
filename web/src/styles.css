@@ -378,3 +378,16 @@ a.wiki.missing { color: var(--muted); border-bottom-color: var(--muted); font-st
 .emoji-cells button { background: none; border: 0; font-size: 22px; line-height: 1; padding: 6px 0; border-radius: 8px; cursor: pointer; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 .emoji-cells button:hover { background: var(--panel-2); }
 .emoji-foot { padding: 6px 10px; border-top: 1px solid var(--border); }
+
+/* OneNote import */
+#onenote label.check { display: flex; align-items: center; gap: 8px; }
+label.stack { display: grid; gap: 6px; }
+.device-code { background: var(--panel-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0; }
+.big-code { font-size: 1.5rem; letter-spacing: 0.12em; padding: 6px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.onenote-tree { max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 8px 0 12px; }
+.onenote-book { padding: 4px 0; }
+.onenote-sections { display: grid; gap: 2px; padding: 4px 0 6px 26px; }
+.import-job { background: var(--panel-2); border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; display: grid; gap: 4px; }
+.import-job progress { width: 100%; }
+.import-job.error b { color: #e5736b; }
+.import-job ul { margin: 4px 0 0; padding-left: 18px; }

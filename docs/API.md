@@ -116,6 +116,16 @@ as soon as it exists. Markdown links to `/n/<id>` count too. Everything is filte
 
 MCP: `note_links` returns the same for a note id or `notebook/slug`.
 
+## OneNote import (see docs/onenote.md)
+| GET | `/onenote` | `{ configured, connected, account, signingIn, job }` |
+|---|---|---|
+| POST | `/onenote/signin` | starts Microsoft device sign-in: `{ userCode, verificationUri, expiresIn, interval }` |
+| POST | `/onenote/signin/poll` | `{ status: pending \| connected \| expired \| declined }` |
+| DELETE | `/onenote` | forget the Microsoft sign-in |
+| GET | `/onenote/notebooks` | `{ notebooks: [{ id, name, imported, sections: [{ id, name, group }] }] }` |
+| POST | `/onenote/import` | `{ sections: [{ id, name, group, notebookId, notebookName }], targetNotebookId?, tagSections? }` starts a background import, 202 `{ job }`. Progress in `GET /onenote` |
+| GET/PUT | `/admin/settings` | admins: `{ onenoteClientId }` |
+
 ## Import and export
 | GET | `/notebooks/:id/export` | zip: `notebook.json`, `notes/<slug>.md` (front matter), `attachments/<id>/<file>` |
 |---|---|---|

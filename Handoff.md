@@ -91,6 +91,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_ADMIN_USERS` | | comma-separated |
 | `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | first admin account; the password is used only while that account has none (first start) |
 | `RACKY_PROXY_CREATE_USERS` | true | unknown Tinyauth users get a Racky account; false = refused until an admin adds/links them |
+| `RACKY_ONENOTE_CLIENT_ID` | (none) | Microsoft app id for OneNote import; admins can set it in Settings instead (docs/onenote.md) |
 | `RACKY_SECURE_COOKIES` | true when `RACKY_PUBLIC_URL` is https | |
 | `PUID` / `PGID` | 99 / 100 | Docker only: the entrypoint chowns `/data` and drops to this user |
 | `RACKY_MAX_UPLOAD_BYTES` | 1073741824 | |
@@ -210,7 +211,7 @@ Known rough edges in the web app:
 4. ~~MCP server~~ done.
 5. ~~Export~~ done (zip per notebook). Still to do: a full restore guide.
 6. **Tauri 2 apps**: in progress (docs/apps.md). Next: Android share-to-Racky, offline attachments, CI builds of the installers.
-7. ~~Integrations~~ done. Later: direct OneNote import through Microsoft Graph, Raccboard webhooks for instant status.
+7. ~~Integrations~~ done, including direct OneNote import through Microsoft Graph (docs/onenote.md). Later: Raccboard webhooks for instant status.
 8. ~~Knowledge base~~ done: `[[wiki links]]`, backlinks, `/kb` overview, `[[` autocomplete, MCP `note_links`.
 
 ## Open questions for the owner

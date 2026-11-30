@@ -206,6 +206,27 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (from_id, title)
   );
   `,
+  // 7: settings an admin can change in the app, and OneNote import
+  `
+  CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE onenote_accounts (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    account TEXT,
+    access_token TEXT,
+    refresh_token TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  -- what was imported from where, so importing again updates instead of duplicating
+  CREATE TABLE onenote_items (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,      -- notebook | page | resource
+    remote_id TEXT NOT NULL,
+    local_id TEXT NOT NULL,
+    modified TEXT,
+    PRIMARY KEY (user_id, kind, remote_id)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

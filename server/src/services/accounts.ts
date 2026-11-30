@@ -114,7 +114,7 @@ export function accountView(u: User) {
   };
 }
 
-function requireAdmin(actor: Actor) {
+export function requireAdmin(actor: Actor) {
   if (!actor.user.is_admin) throw forbidden("admins only");
   if (actor.scope === "read") throw forbidden("token is read-only");
 }

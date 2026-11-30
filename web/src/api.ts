@@ -32,6 +32,12 @@ export interface KnowledgeBase {
   tags: { tag: string; count: number }[];
   total: number;
 }
+export interface OneNoteBook { id: string; name: string; imported: boolean; sections: { id: string; name: string; group: string | null; modified: string | null }[] }
+export interface OneNoteJob {
+  state: "running" | "done" | "error"; sections: number; sectionsDone: number; pages: number; created: number; updated: number;
+  skipped: number; failed: number; attachments: number; current: string | null; errors: string[]; startedAt: string; finishedAt: string | null;
+}
+export interface OneNoteStatus { configured: boolean; connected: boolean; account: string | null; signingIn: boolean; job: OneNoteJob | null }
 export interface Person { id: string; username: string; displayName: string | null }
 export type ShareRole = "viewer" | "editor";
 export interface Member extends Person { role: ShareRole }
@@ -139,6 +145,16 @@ const net = {
   resolve: (title: string, from?: string) => request<{ note: LinkTarget | null }>("GET", "/resolve" + qs({ title, from })).then((r) => r.note),
   links: (id: string) => request<NoteLinks>("GET", `/notes/${id}/links`),
   kb: () => request<KnowledgeBase>("GET", "/kb"),
+
+  adminSettings: () => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("GET", "/admin/settings"),
+  saveAdminSettings: (b: { onenoteClientId?: string }) => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("PUT", "/admin/settings", b),
+  onenote: () => request<OneNoteStatus>("GET", "/onenote"),
+  onenoteSignIn: () => request<{ userCode: string; verificationUri: string; expiresIn: number; interval: number }>("POST", "/onenote/signin"),
+  onenotePoll: () => request<{ status: "pending" | "connected" | "expired" | "declined" | "idle"; account?: string | null }>("POST", "/onenote/signin/poll"),
+  onenoteDisconnect: () => request<void>("DELETE", "/onenote"),
+  onenoteNotebooks: () => request<{ notebooks: OneNoteBook[] }>("GET", "/onenote/notebooks").then((r) => r.notebooks),
+  onenoteImport: (b: { sections: { id: string; name: string; group: string | null; notebookId: string; notebookName: string }[]; targetNotebookId?: string; tagSections?: boolean }) =>
+    request<{ job: OneNoteJob }>("POST", "/onenote/import", b).then((r) => r.job),
 
   account: () => request<Account>("GET", "/me/account"),
   changePassword: (password: string, current?: string) => request<void>("PUT", "/me/password", { password, current }),

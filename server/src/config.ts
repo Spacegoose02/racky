@@ -14,6 +14,8 @@ export interface Config {
   proxyNameHeader: string;
   /** Tinyauth users with no matching Racky account get one made automatically (else they're refused). */
   proxyCreateUsers: boolean;
+  /** Microsoft app (client) id for OneNote import. Admins can also set it in Settings. */
+  onenoteClientId: string | null;
   /** Usernames that are always admins. */
   adminUsers: string[];
   /** Development only: every request without credentials is this user. Never set in production. */
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     proxyEmailHeader: (env.RACKY_PROXY_EMAIL_HEADER ?? "Remote-Email").toLowerCase(),
     proxyNameHeader: (env.RACKY_PROXY_NAME_HEADER ?? "Remote-Name").toLowerCase(),
     proxyCreateUsers: bool(env.RACKY_PROXY_CREATE_USERS, true),
+    onenoteClientId: env.RACKY_ONENOTE_CLIENT_ID?.trim() || null,
     adminUsers: (env.RACKY_ADMIN_USERS ?? "")
       .split(",")
       .map((s) => s.trim().toLowerCase())

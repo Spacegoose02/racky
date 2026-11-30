@@ -24,6 +24,7 @@ import { SESSION_COOKIE, createSession, endSession } from "./services/sessions.j
 import * as ACC from "./services/accounts.js";
 import * as SH from "./services/sharing.js";
 import * as LK from "./services/links.js";
+import * as ON from "./services/onenote.js";
 
 export { VERSION };
 
@@ -278,6 +279,16 @@ export function createApp(ctx: Ctx) {
     );
     return c.json({ id: r.note.id, version: r.note.version, created: r.created, conflict: r.conflict }, r.created ? 201 : 200);
   });
+
+  // Admin settings and OneNote import
+  api.get("/admin/settings", (c) => c.json(ON.adminSettings(ctx, actor(c))));
+  api.put("/admin/settings", async (c) => c.json(ON.updateAdminSettings(ctx, actor(c), await json(c.req.raw, ON.SettingsInput))));
+  api.get("/onenote", (c) => c.json(ON.status(ctx, actor(c))));
+  api.post("/onenote/signin", async (c) => c.json(await ON.startSignIn(ctx, actor(c))));
+  api.post("/onenote/signin/poll", async (c) => c.json(await ON.pollSignIn(ctx, actor(c))));
+  api.delete("/onenote", (c) => { ON.disconnect(ctx, actor(c)); return c.body(null, 204); });
+  api.get("/onenote/notebooks", async (c) => c.json({ notebooks: await ON.listNotebooks(ctx, actor(c)) }));
+  api.post("/onenote/import", async (c) => c.json({ job: ON.startImport(ctx, actor(c), await json(c.req.raw, ON.ImportInput)).job }, 202));
 
   // Knowledge base
   api.get("/kb", (c) => c.json(LK.overview(ctx, actor(c))));

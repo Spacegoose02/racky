@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
 import { UserAdmin, YourAccount } from "../components/Accounts";
+import { OneNoteImport, ServerSettings } from "../components/OneNoteImport";
 
 export function SettingsPage() {
   const { me, via, toast } = useStore();
@@ -42,6 +43,8 @@ export function SettingsPage() {
 
       <YourAccount />
       {me?.isAdmin && <UserAdmin />}
+      <OneNoteImport />
+      {me?.isAdmin && <ServerSettings />}
 
       <section className="card pad">
         <h2><Icon name="key" /> API tokens</h2>
