@@ -8,6 +8,28 @@ param(
 $ErrorActionPreference = "Stop"
 if (-not (Test-Path $Keystore)) { throw "Keystore not found: $Keystore" }
 
+# Point the build at the Android SDK and NDK already on this PC. Without these, the Tauri CLI
+# tries to download and install a fresh SDK.
+# (An SDK installed from inside a packaged app such as the Claude desktop app can land in that app's private
+# AppData copy instead; C:\Android\Sdk avoids that. See docs/apps.md.)
+$sdk = @($env:ANDROID_HOME, "C:\Android\Sdk", "$env:LOCALAPPDATA\Android\Sdk") |
+  Where-Object { $_ -and (Test-Path "$_\platform-tools") -and (Test-Path "$_\ndk") } | Select-Object -First 1
+if (-not $sdk) { throw "No Android SDK with platform-tools and ndk found (looked at ANDROID_HOME, C:\Android\Sdk, $env:LOCALAPPDATA\Android\Sdk). Set ANDROID_HOME." }
+$env:ANDROID_HOME = $sdk
+if (-not $env:NDK_HOME -or -not (Test-Path $env:NDK_HOME) -or -not $env:NDK_HOME.StartsWith($sdk)) {
+  $ndk = Get-ChildItem "$env:ANDROID_HOME\ndk" -Directory -ErrorAction SilentlyContinue |
+    Sort-Object { [version]($_.Name -replace '[^0-9.].*$', '') } -Descending | Select-Object -First 1
+  if (-not $ndk) { throw "No NDK in $env:ANDROID_HOME\ndk (install one with the SDK manager)" }
+  $env:NDK_HOME = $ndk.FullName
+}
+if (-not $env:JAVA_HOME) {
+  $jdk = Get-ChildItem "$env:USERPROFILE\.jdks" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($jdk) { $env:JAVA_HOME = $jdk.FullName }
+}
+Write-Host "Android SDK: $env:ANDROID_HOME"
+Write-Host "NDK:         $env:NDK_HOME"
+Write-Host "Java:        $env:JAVA_HOME"
+
 $secure = Read-Host "Password for $Keystore" -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 try {

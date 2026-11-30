@@ -85,6 +85,10 @@ Then build a signed APK; the script asks for the password and keeps it only in t
 powershell -ExecutionPolicy Bypass -File app\scripts\android-release.ps1
 ```
 
+The script looks for the SDK in `ANDROID_HOME`, then `C:\Android\Sdk`, then `%LOCALAPPDATA%\Android\Sdk`. Install the
+SDK from your own terminal or Android Studio: tools started from a packaged app (such as the Claude desktop app) write
+`AppData\Local` into that app's private copy, which a normal terminal can't see.
+
 The signed APK lands in `app/src-tauri/gen/android/app/build/outputs/apk/universal/release/`. Other machines or CI
 can set `RACKY_KEYSTORE`, `RACKY_KEYSTORE_PASSWORD`, `RACKY_KEY_ALIAS` (default `racky`) and `RACKY_KEY_PASSWORD`
 (default: same as the keystore's) instead; `app/src-tauri/gen/android/app/build.gradle.kts` reads them. Without a
