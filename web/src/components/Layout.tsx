@@ -3,6 +3,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 import { NotebookDialog } from "./NotebookDialog";
+import { CommandPalette } from "./CommandPalette";
+import { PageTree } from "./PageTree";
 import { syncOfflineNow } from "../api";
 import type { OfflineStatus } from "../offline";
 
@@ -35,6 +37,17 @@ export function Layout() {
   const activeTag = params.get("tag");
 
   useEffect(() => setOpen(false), [loc.pathname, loc.search]);
+
+  // Which notebook is open (a notebook page, or the notebook of the open note), for its page tree.
+  const [current, setCurrent] = useState<{ noteId?: string; notebookId?: string }>({});
+  useEffect(() => {
+    const onNote = (e: Event) => setCurrent((e as CustomEvent<{ noteId?: string; notebookId?: string }>).detail);
+    addEventListener("racky:current", onNote);
+    return () => removeEventListener("racky:current", onNote);
+  }, []);
+  const nbMatch = loc.pathname.match(/^\/nb\/([^/]+)/);
+  const openNbId = nbMatch ? notebooks.find((n) => n.slug === decodeURIComponent(nbMatch[1]!))?.id : loc.pathname.startsWith("/n/") ? current.notebookId : undefined;
+  const activeNoteId = loc.pathname.startsWith("/n/") ? current.noteId : undefined;
 
   // Shortcuts: "/" focuses search, "c" or "n" new memo (focus composer).
   useEffect(() => {
@@ -84,20 +97,26 @@ export function Layout() {
         <div className="side-head">Notebooks <button className="icon-btn" title="New notebook" onClick={() => setDialog(true)}><Icon name="plus" size={16} /></button></div>
         <nav>
           {notebooks.filter((n) => n.role === "owner").map((n) => (
-            <NavLink key={n.id} to={`/nb/${n.slug}`} className="side-link">
-              <Icon name="book" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
-              {n.visibility === "public" && <Icon name="globe" size={13} className="muted" />}
-              {n.visibility === "shared" && <Icon name="users" size={13} className="muted" />}
-            </NavLink>
+            <div key={n.id}>
+              <NavLink to={`/nb/${n.slug}`} className="side-link">
+                <Icon name="book" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
+                {n.visibility === "public" && <Icon name="globe" size={13} className="muted" />}
+                {n.visibility === "shared" && <Icon name="users" size={13} className="muted" />}
+              </NavLink>
+              {openNbId === n.id && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
+            </div>
           ))}
         </nav>
         <div className="side-head">Shared with me</div>
         <nav>
           {notebooks.filter((n) => n.role !== "owner").map((n) => (
-            <NavLink key={n.id} to={`/nb/${n.slug}`} className="side-link">
-              <Icon name="users" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
-              {n.role === "viewer" && <span className="muted small">view</span>}
-            </NavLink>
+            <div key={n.id}>
+              <NavLink to={`/nb/${n.slug}`} className="side-link">
+                <Icon name="users" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
+                {n.role === "viewer" && <span className="muted small">view</span>}
+              </NavLink>
+              {openNbId === n.id && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
+            </div>
           ))}
           <NavLink to="/?shared=1" className={() => `side-link ${params.get("shared") ? "active" : ""}`}><Icon name="link" size={16} /> Shared notes</NavLink>
         </nav>
@@ -110,6 +129,7 @@ export function Layout() {
       <main className="main"><Outlet /></main>
       {dialog && <NotebookDialog onClose={() => setDialog(false)} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
+      <CommandPalette />
     </div>
   );
 }

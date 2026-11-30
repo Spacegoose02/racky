@@ -9,6 +9,7 @@ import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
 import { useSuggest } from "../components/useSuggest";
 import { EmojiButton } from "../components/EmojiButton";
+import { buildTree, useTree, type TreeNode } from "../components/PageTree";
 import { Icon } from "../components/Icon";
 import { VisibilityIcon } from "../components/NoteCard";
 
@@ -40,6 +41,10 @@ export function NotePage() {
     api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); }).catch((e) => setError(e.message));
   }, [id]);
   useEffect(() => localStorage.setItem("racky.editorMode", mode), [mode]);
+  // The sidebar shows this notebook's page tree with this page highlighted.
+  useEffect(() => {
+    if (note) dispatchEvent(new CustomEvent("racky:current", { detail: { noteId: note.id, notebookId: note.notebookId } }));
+  }, [note?.id, note?.notebookId]);
 
   // [[Page#Heading]] links land on the heading.
   const [params] = useSearchParams();
@@ -57,7 +62,8 @@ export function NotePage() {
     try {
       const titleChanged = title !== n.title;
       const r = await api.updateNote(n.id, { content, title: titleChanged ? title.trim() : undefined, baseVersion: n.version });
-      setNote(r.note);
+      // PATCH answers with the plain note; keep what only GET adds (access, breadcrumbs).
+      setNote({ ...r.note, access: n.access, ancestors: n.ancestors });
       // Untouched titles follow the first line, like the server does.
       if (!titleChanged || title.trim() === "") setTitle(r.note.title);
       setState((s) => (s === "saving" ? "saved" : s));
@@ -95,7 +101,8 @@ export function NotePage() {
     if (!note) return;
     try {
       const r = await api.updateNote(note.id, p);
-      setNote(r.note);
+      setNote({ ...r.note, access: note.access, ancestors: note.ancestors });
+      if (p.parentId !== undefined || p.notebookId !== undefined) api.note(note.id).then(setNote).catch(() => {});
       refresh();
     } catch (e) { toast((e as Error).message); }
   };
@@ -119,9 +126,16 @@ export function NotePage() {
           </div>
           {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
           {!readOnly && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
+          <ExportMenu note={note} title={title} content={content} />
           <button className={`icon-btn ${panel === "history" ? "on" : ""}`} title="History" onClick={() => setPanel(panel === "history" ? null : "history")}><Icon name="history" /></button>
           <button className={`icon-btn ${panel === "details" ? "on" : ""}`} title="Details" onClick={() => setPanel(panel === "details" ? null : "details")}><Icon name="more" /></button>
         </div>
+ {(note.ancestors?.length ?? 0) > 0 && (
+          <nav className="breadcrumbs" aria-label="Breadcrumbs">
+            {nb && <Link to={`/nb/${nb.slug}`}>{nb.title}</Link>}
+            {note.ancestors!.map((a) => <span key={a.id}><span className="sep">›</span><Link to={`/n/${a.id}`}>{a.title}</Link></span>)}
+          </nav>
+        )}
         <input className="title-input" value={title} readOnly={readOnly} placeholder="Title" onChange={(e) => { setTitle(e.target.value); setState("dirty"); }} />
         <div className={`editor-panes mode-${readOnly ? "preview" : mode}`}>
           {!readOnly && mode !== "preview" && (
@@ -154,6 +168,10 @@ export function NotePage() {
           )}
         </div>
         {wiki.box}
+        {/* What printing (and Save as PDF) shows: just the note. */}
+        <article className="print-only md-print">
+          <Markdown notebookId={note.notebookId} eagerImages>{content}</Markdown>
+        </article>
       </div>
       {panel === "details" && <DetailsPanel note={note} readOnly={readOnly} onPatch={patch} onDeleted={() => nav(nb ? `/nb/${nb.slug}` : "/")} />}
       {panel === "history" && (
@@ -196,6 +214,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
           <option value="public">Public</option>
         </select>
       </label>
+      <ParentPicker note={note} readOnly={readOnly} onPatch={onPatch} />
       <label>Address
         <input disabled={readOnly} defaultValue={note.slug} key={note.slug} onBlur={(e) => e.target.value !== note.slug && onPatch({ slug: e.target.value })} />
       </label>
@@ -267,6 +286,82 @@ function HistoryPanel({ note, readOnly, onRestored }: { note: Note; readOnly: bo
         </div>
       )}
     </aside>
+  );
+}
+
+/** Where this page sits: under another page of the notebook, or at the top. Plus its sub-pages. */
+function ParentPicker({ note, readOnly, onPatch }: { note: Note; readOnly: boolean; onPatch: (p: Parameters<typeof api.updateNote>[1]) => void }) {
+  const nav = useNavigate();
+  const { toast } = useStore();
+  const pages = useTree(note.notebookId);
+  if (!pages || note.kind === "memo") return null;
+  // A page can't go under itself or anything below it.
+  const below = new Set<string>([note.id]);
+  for (let grew = true; grew; ) { grew = false; for (const p of pages) if (p.parentId && below.has(p.parentId) && !below.has(p.id)) { below.add(p.id); grew = true; } }
+  const tree = buildTree(pages.filter((p) => !below.has(p.id)));
+  const options: { id: string; label: string }[] = [];
+  const walk = (nodes: TreeNode[], depth: number) => nodes.forEach((n) => { options.push({ id: n.id, label: `${"\u00a0\u00a0".repeat(depth)}${n.title}` }); walk(n.children, depth + 1); });
+  walk(tree, 0);
+  const kids = pages.filter((p) => p.parentId === note.id);
+  const addChild = async () => {
+    try {
+      const n = await api.createNote({ notebookId: note.notebookId, content: "# ", kind: "note", parentId: note.id });
+      dispatchEvent(new Event("racky:pages-changed"));
+      nav(`/n/${n.id}`);
+    } catch (e) { toast((e as Error).message); }
+  };
+  return (
+    <>
+      <label>Inside page
+        <select disabled={readOnly} value={note.parentId ?? ""} onChange={(e) => { onPatch({ parentId: e.target.value || null }); setTimeout(() => dispatchEvent(new Event("racky:pages-changed")), 300); }}>
+          <option value="">Top of the notebook</option>
+          {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+        </select>
+      </label>
+      <div className="subpages">
+        <span className="muted small">Sub-pages</span>
+        {kids.map((k) => <Link key={k.id} to={`/n/${k.id}`}>{k.title}</Link>)}
+        {!readOnly && <button className="link-btn small" onClick={addChild}><Icon name="plus" size={12} /> Add a sub-page</button>}
+      </div>
+    </>
+  );
+}
+
+/** Download or print this note: PDF (through the print dialog), Word or Markdown. */
+function ExportMenu({ note, title, content }: { note: Note; title: string; content: string }) {
+  const { toast } = useStore();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(".export-menu")) setOpen(false); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const name = (title || note.title || "note").replace(/[\\/:*?"<>|]+/g, "-").slice(0, 80);
+  const save = (blob: Blob, file: string) => {
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: file });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
+  };
+  const word = async () => {
+    setBusy(true);
+    try {
+      const { markdownToDocx } = await import("../exportDocx");
+      save(await markdownToDocx(content, title || note.title), `${name}.docx`);
+    } catch (e) { toast(`Word export failed: ${(e as Error).message}`); } finally { setBusy(false); setOpen(false); }
+  };
+  return (
+    <span className="export-menu">
+      <button className={`icon-btn ${open ? "on" : ""}`} title="Export or print" onClick={() => setOpen(!open)} disabled={busy}><Icon name="download" /></button>
+      {open && (
+        <div className="menu-pop" role="menu">
+          <button role="menuitem" onClick={() => { setOpen(false); setTimeout(() => window.print(), 50); }}>Print or save as PDF</button>
+          <button role="menuitem" onClick={word}>{busy ? "Making Word file…" : "Word document (.docx)"}</button>
+          <button role="menuitem" onClick={() => { save(new Blob([content], { type: "text/markdown" }), `${name}.md`); setOpen(false); }}>Markdown (.md)</button>
+        </div>
+      )}
+    </span>
   );
 }
 

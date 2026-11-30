@@ -18,7 +18,7 @@ export function publicNotebook(ctx: Ctx, slug: string) {
   const notes = ctx.db
     .prepare(
       `SELECT * FROM notes WHERE notebook_id = ? AND deleted_at IS NULL AND visibility != 'private'
-       ORDER BY pinned DESC, title COLLATE NOCASE`,
+       ORDER BY pinned DESC, COALESCE(position, 1e15), title COLLATE NOCASE`,
     )
     .all(nb.id) as NoteRow[];
   const { ownerId: _o, seq: _s, deletedAt: _d, ...pub } = notebookView(nb);

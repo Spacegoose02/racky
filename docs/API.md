@@ -104,6 +104,13 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/png" \
 | GET | `/tags` | `[{ tag, count }]` |
 | GET | `/sync?since=0&limit=500` | `{ notebooks, notes, cursor, more }`, see Handoff.md |
 
+## Nested pages
+Notes take `parentId` (a note in the same notebook, or null) and `position` (sort order) on create and update.
+`GET /notes/:id` also returns `ancestors` (top first). Moving a note to another notebook takes it out of its parent.
+
+| GET | `/notebooks/:id/tree` | `{ pages: [{ id, title, slug, kind, pinned, parentId, position, updatedAt }] }` (memos left out) |
+|---|---|---|
+
 ## Knowledge base
 Link notes with `[[Page title]]`, `[[Page title|label]]`, `[[Page title#Heading]]` or `[[notebook/slug]]`.
 Links are stored by title and resolved when read, so a link to a page nobody has written yet connects

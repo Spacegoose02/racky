@@ -21,7 +21,12 @@ export interface Note {
   snippet?: string;
   /** From GET /notes/:id: your access to this note. */
   access?: "owner" | "editor" | "viewer";
+  /** The page this one sits under, and its order among siblings. */
+  parentId?: string | null; position?: number | null;
+  /** From GET /notes/:id: the pages above it, top first. */
+  ancestors?: { id: string; title: string; slug: string }[];
 }
+export interface TreePage { id: string; title: string; slug: string; kind: string; pinned: boolean; parentId: string | null; position: number | null; updatedAt: string }
 export interface LinkTarget { id: string; notebookId: string; slug: string; title: string; kind: string; updatedAt: string; pinned?: boolean }
 export interface NoteLinks { outgoing: { title: string; note: LinkTarget | null }[]; backlinks: LinkTarget[] }
 export interface KnowledgeBase {
@@ -121,9 +126,9 @@ const net = {
   notes: (f: { notebook?: string; tag?: string; pinned?: boolean; kind?: string; trash?: boolean; limit?: number; before?: string; full?: boolean; shared?: boolean }) =>
     request<{ notes: Note[]; nextCursor: string | null }>("GET", "/notes" + qs(f)),
   note: (id: string) => request<Note>("GET", `/notes/${id}`),
-  createNote: (b: { notebookId: string; content: string; title?: string; kind?: NoteKind; pinned?: boolean; visibility?: Note["visibility"] }) =>
+  createNote: (b: { notebookId: string; content: string; title?: string; kind?: NoteKind; pinned?: boolean; visibility?: Note["visibility"]; parentId?: string | null }) =>
     request<Note>("POST", "/notes", b),
-  updateNote: (id: string, b: Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId">> & { baseVersion?: number }) =>
+  updateNote: (id: string, b: Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId" | "parentId" | "position">> & { baseVersion?: number }) =>
     request<{ note: Note; conflict: boolean }>("PATCH", `/notes/${id}`, b),
   deleteNote: (id: string) => request<void>("DELETE", `/notes/${id}`),
   untrash: (id: string) => request<Note>("POST", `/notes/${id}/untrash`),
@@ -145,6 +150,7 @@ const net = {
   resolve: (title: string, from?: string) => request<{ note: LinkTarget | null }>("GET", "/resolve" + qs({ title, from })).then((r) => r.note),
   links: (id: string) => request<NoteLinks>("GET", `/notes/${id}/links`),
   kb: () => request<KnowledgeBase>("GET", "/kb"),
+  tree: (notebookId: string) => request<{ pages: TreePage[] }>("GET", `/notebooks/${notebookId}/tree`).then((r) => r.pages),
 
   adminSettings: () => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("GET", "/admin/settings"),
   saveAdminSettings: (b: { onenoteClientId?: string }) => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("PUT", "/admin/settings", b),
@@ -292,6 +298,7 @@ export const api = {
   tags: () => orLocal(net.tags, offlineRead.tags),
   resolve: (title: string, from?: string) => orLocal(() => net.resolve(title, from), () => offlineRead.resolve(title, from)),
   links: (id: string) => orLocal(() => net.links(id), () => offlineRead.links(id)),
+  tree: (notebookId: string) => orLocal(() => net.tree(notebookId), () => offlineRead.tree(notebookId)),
   search: (q: string, notebook?: string) => orLocal(() => net.search(q, notebook), () => offlineRead.search(q, notebook)),
   createNote: (b: Parameters<typeof net.createNote>[0]) =>
     orLocal(() => net.createNote(b), async () => { const n = await createLocal(b, myId); void syncOfflineNow(); return n; }, offlineEnabled ? (n) => remember([n]) : undefined),

@@ -6,6 +6,7 @@ import { Composer } from "../components/Composer";
 import { NoteCard } from "../components/NoteCard";
 import { NotebookDialog } from "../components/NotebookDialog";
 import { Icon } from "../components/Icon";
+import { PageTree } from "../components/PageTree";
 import { dayLabel } from "../util";
 
 /** The memo timeline: all notes, one notebook, a tag, pinned, or the trash. */
@@ -76,6 +77,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
+      {nb && !tag && <PageTree notebookId={nb.id} title="Pages" />}
       {!trash && !pinned && !shared && (nb?.role !== "viewer") && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}

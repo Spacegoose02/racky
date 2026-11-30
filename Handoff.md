@@ -214,6 +214,26 @@ Known rough edges in the web app:
 7. ~~Integrations~~ done, including direct OneNote import through Microsoft Graph (docs/onenote.md). Later: Raccboard webhooks for instant status.
 8. ~~Knowledge base~~ done: `[[wiki links]]`, backlinks, `/kb` overview, `[[` autocomplete, MCP `note_links`.
 
+## Roadmap (owner asked for all of it, 2026-11-30)
+
+Order chosen for quick wins first, then the bigger systems. Each chunk is committed and pushed on its own.
+
+1. **Themes** (done): System, Forest, Paper, Dark, Nuclear, Storms, Tropical, Laser (`web/src/themes.css`, picker in Settings).
+2. **Polish** (done): Ctrl+K command palette (`CommandPalette.tsx`); print / save as PDF (print-only article and
+   `@media print`), Word export (`exportDocx.ts`, lazy-loaded) and Markdown download from the note's export menu.
+3. **Organizing**: nested pages (done: `parent_id`/`position` on notes, `GET /notebooks/:id/tree`, page tree in the
+   sidebar and on the notebook page, breadcrumbs, "Inside page" picker, public guide nav nested); saved searches and smart filters (next).
+4. **Writing**: templates and a daily note; comments and @mentions on notes; block editor with a `/` menu
+   (callouts, toggles, embeds, columns) on top of markdown.
+5. **Knowledge base**: graph view of links; search inside attachments (PDF text, OCR for images);
+   versioned doc sites for setup guides (theme, custom domain, table of contents).
+6. **Database views**: notes as table, board or calendar with custom properties.
+7. **Trust and safety**: audit log; comment-only access and expiring share links; one-click restore from backup;
+   end-to-end encrypted private notebooks (these can't be searched on the server or read by agents).
+8. **Capture**: web clipper browser extension; email-to-note; Telegram and Discord capture; voice notes with transcription.
+9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
+10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.
+
 ## Open questions for the owner
 
 - Exact NPM + Tinyauth config so that Bearer-token requests (apps, MCP) and public pages

@@ -227,6 +227,12 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, kind, remote_id)
   );
   `,
+  // 8: nested pages (a note can sit under another note in the same notebook)
+  `
+  ALTER TABLE notes ADD COLUMN parent_id TEXT REFERENCES notes(id) ON DELETE SET NULL;
+  ALTER TABLE notes ADD COLUMN position REAL;
+  CREATE INDEX notes_parent ON notes(parent_id);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

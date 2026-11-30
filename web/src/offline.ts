@@ -9,11 +9,11 @@
 
 import type { Note, Notebook, User } from "./api";
 
-type Patch = Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId">>;
+type Patch = Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId" | "parentId" | "position">>;
 import { extractLinks, slugify } from "./wikilinks";
 
 export type Op =
-  | { kind: "create"; id: string; body: { notebookId: string; content: string; title?: string; kind?: Note["kind"]; pinned?: boolean; visibility?: Note["visibility"] } }
+  | { kind: "create"; id: string; body: { notebookId: string; content: string; title?: string; kind?: Note["kind"]; pinned?: boolean; visibility?: Note["visibility"]; parentId?: string | null } }
   | { kind: "update"; id: string; patch: Patch; baseVersion: number }
   | { kind: "delete"; id: string }
   | { kind: "untrash"; id: string };
@@ -163,6 +163,13 @@ const local = {
     const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt);
     return findTitle(notes, await all<Notebook>("notebooks"), title, from);
   },
+  async tree(notebookId: string) {
+    const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt && n.notebookId === notebookId && n.kind !== "memo");
+    const ids = new Set(notes.map((n) => n.id));
+    return notes
+      .sort((a, b) => (a.position ?? 1e15) - (b.position ?? 1e15) || a.title.localeCompare(b.title))
+      .map((n) => ({ id: n.id, title: n.title, slug: n.slug, kind: n.kind, pinned: n.pinned, parentId: n.parentId && ids.has(n.parentId) ? n.parentId : null, position: n.position ?? null, updatedAt: n.updatedAt }));
+  },
   async links(id: string) {
     const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt);
     const nbs = await all<Notebook>("notebooks");
@@ -261,7 +268,7 @@ export async function createLocal(body: Extract<Op, { kind: "create" }>["body"],
   const note: Note = {
     id, notebookId: body.notebookId, slug: id, title: body.title || deriveTitle(body.content), content: body.content,
     tags: extractTags(body.content), pinned: !!body.pinned, kind: body.kind ?? "note", visibility: body.visibility ?? "inherit",
-    version: 1, authorId: userId, updatedBy: userId, createdAt: now, updatedAt: now, deletedAt: null,
+    version: 1, authorId: userId, updatedBy: userId, createdAt: now, updatedAt: now, deletedAt: null, parentId: body.parentId ?? null, position: null,
   };
   await put("notes", [note]);
   await enqueue({ kind: "create", id, body: { ...body } });

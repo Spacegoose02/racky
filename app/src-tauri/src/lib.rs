@@ -5,6 +5,7 @@
 use tauri::{AppHandle, Emitter, Manager};
 
 /// Bring the main window to the front.
+#[cfg(desktop)]
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         #[cfg(desktop)]
@@ -15,6 +16,7 @@ fn show(app: &AppHandle) {
 }
 
 /// Show the window and open the quick capture box.
+#[cfg(desktop)]
 fn quick_note(app: &AppHandle) {
     show(app);
     let _ = app.emit("quick-note", ());

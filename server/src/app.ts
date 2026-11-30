@@ -218,6 +218,7 @@ export function createApp(ctx: Ctx) {
   });
 
   // Export / import a notebook (zip of markdown + attachments).
+  api.get("/notebooks/:id/tree", (c) => c.json({ pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) }));
   api.get("/notebooks/:id/export", (c) => {
     const { filename, stream } = exportNotebook(ctx, actor(c), c.req.param("id"));
     return c.body(stream, 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${filename}"` });

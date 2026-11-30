@@ -23,6 +23,8 @@ export interface NoteRow {
   updated_by: string | null;
   deleted_at: string | null;
   seq: number;
+  parent_id: string | null;
+  position: number | null;
 }
 
 export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import";
@@ -31,6 +33,8 @@ export interface NoteView {
   id: string; notebookId: string; slug: string; title: string; content?: string; excerpt?: string; tags: string[];
   pinned: boolean; kind: NoteRow["kind"]; visibility: NoteRow["visibility"]; version: number; authorId: string;
   updatedBy: string | null; createdAt: string; updatedAt: string; deletedAt: string | null; seq: number;
+  /** The page this one sits under (same notebook), and its order among its siblings. */
+  parentId: string | null; position: number | null;
 }
 
 export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {}): NoteView {
@@ -54,6 +58,8 @@ export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {})
     updatedAt: n.updated_at,
     deletedAt: n.deleted_at,
     seq: n.seq,
+    parentId: n.parent_id ?? null,
+    position: n.position ?? null,
   };
 }
 
@@ -67,6 +73,8 @@ export const NoteCreate = z.object({
   visibility: z.enum(["inherit", "private", "public"]).optional(),
   /** Client-generated id, so offline-created notes keep their id when synced. */
   id: z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/).optional(),
+  parentId: z.string().nullable().optional(),
+  position: z.number().finite().nullable().optional(),
 });
 
 export const NoteUpdate = z.object({
@@ -77,6 +85,8 @@ export const NoteUpdate = z.object({
   kind: z.enum(["note", "memo", "guide"]).optional(),
   visibility: z.enum(["inherit", "private", "public"]).optional(),
   notebookId: z.string().optional(),
+  parentId: z.string().nullable().optional(),
+  position: z.number().finite().nullable().optional(),
   /** The version the client edited from. If it is stale the edit still wins (last write wins), and conflict=true is returned. */
   baseVersion: z.number().int().positive().optional(),
 });
@@ -118,6 +128,32 @@ function uniqueNoteSlug(ctx: Ctx, notebookId: string, wanted: string, exceptId?:
   }
 }
 
+/** Check a parent page: same notebook, not deleted, and not the note itself or one of its sub-pages. */
+function checkParent(ctx: Ctx, notebookId: string, parentId: string | null | undefined, selfId?: string): string | null {
+  if (!parentId) return null;
+  const p = rawNote(ctx, parentId);
+  if (!p || p.deleted_at || p.notebook_id !== notebookId) throw badRequest("the parent page must be in the same notebook");
+  for (let cur: NoteRow | undefined = p, depth = 0; cur; cur = cur.parent_id ? rawNote(ctx, cur.parent_id) : undefined, depth++) {
+    if (cur.id === selfId) throw badRequest("a page can't be put under itself or one of its sub-pages");
+    if (depth > 50) throw badRequest("pages are nested too deeply");
+  }
+  return p.id;
+}
+
+/** The pages above a note, top first (for breadcrumbs). */
+export function ancestors(ctx: Ctx, note: { parent_id: string | null }) {
+  const out: { id: string; title: string; slug: string }[] = [];
+  const seen = new Set<string>();
+  for (let id = note.parent_id; id && !seen.has(id) && out.length < 50; ) {
+    seen.add(id);
+    const p = rawNote(ctx, id);
+    if (!p || p.deleted_at) break;
+    out.unshift({ id: p.id, title: p.title, slug: p.slug });
+    id = p.parent_id;
+  }
+  return out;
+}
+
 function setTags(ctx: Ctx, noteId: string, content: string) {
   ctx.db.prepare("DELETE FROM note_tags WHERE note_id = ?").run(noteId);
   const ins = ctx.db.prepare("INSERT INTO note_tags (note_id, tag) VALUES (?, ?)");
@@ -147,12 +183,13 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
   const id = input.id ?? newId();
   if (input.id && rawNote(ctx, input.id)) throw badRequest("a note with that id already exists");
   const title = input.title || deriveTitle(input.content);
+  const parentId = checkParent(ctx, nb.id, input.parentId);
   const ts = now();
   ctx.db.transaction(() => {
     ctx.db
       .prepare(
         `INSERT INTO notes (id, notebook_id, author_id, slug, title, content, pinned, kind, visibility, version,
-           created_at, updated_at, updated_by, seq) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+           created_at, updated_at, updated_by, seq, parent_id, position) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`,
       )
       .run(
         id,
@@ -168,6 +205,8 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
         ts,
         actor.user.id,
         nextSeq(ctx.db),
+        parentId,
+        input.position ?? null,
       );
     setTags(ctx, id, input.content);
     claimAttachments(ctx, id, actor.user.id, input.content);
@@ -215,7 +254,7 @@ export function upsertNote(
 export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
   const { note, role } = requireNote(ctx, actor, id, "read");
   // "access" tells the UI whether it may edit (viewer = read only).
-  return { ...noteView(ctx, note), access: role };
+  return { ...noteView(ctx, note), access: role, ancestors: ancestors(ctx, note) };
 }
 
 /**
@@ -228,6 +267,10 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   if (patch.notebookId && patch.notebookId !== note.notebook_id) {
     notebookId = requireNotebook(ctx, actor, patch.notebookId, "write").nb.id;
   }
+  const moved = notebookId !== note.notebook_id;
+  // Moving to another notebook takes the page out of its parent; its sub-pages stay behind at the top level.
+  const parentId = patch.parentId !== undefined ? checkParent(ctx, notebookId, patch.parentId, note.id) : moved ? null : note.parent_id;
+  const position = patch.position !== undefined ? patch.position : note.position;
   const conflict = patch.baseVersion !== undefined && patch.baseVersion !== note.version;
   const content = patch.content ?? note.content;
   const title =
@@ -249,7 +292,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
     ctx.db
       .prepare(
         `UPDATE notes SET notebook_id = ?, slug = ?, title = ?, content = ?, pinned = ?, kind = ?, visibility = ?,
-           version = ?, updated_at = ?, updated_by = ?, seq = ? WHERE id = ?`,
+           version = ?, updated_at = ?, updated_by = ?, seq = ?, parent_id = ?, position = ? WHERE id = ?`,
       )
       .run(
         notebookId,
@@ -263,8 +306,15 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
         now(),
         actor.user.id,
         nextSeq(ctx.db),
+        parentId,
+        position,
         note.id,
       );
+    if (moved) {
+      const kids = ctx.db.prepare("SELECT id FROM notes WHERE parent_id = ?").all(note.id) as { id: string }[];
+      const upd = ctx.db.prepare("UPDATE notes SET parent_id = NULL, seq = ? WHERE id = ?");
+      for (const k of kids) upd.run(nextSeq(ctx.db), k.id);
+    }
     if (textChanged) {
       setTags(ctx, note.id, content);
       claimAttachments(ctx, note.id, actor.user.id, content);

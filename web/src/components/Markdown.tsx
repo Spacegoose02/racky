@@ -29,11 +29,11 @@ function useAuthedSrc(src?: string) {
   return url;
 }
 
-function Media({ src, alt }: { src?: string; alt?: string }) {
+function Media({ src, alt, eager }: { src?: string; alt?: string; eager?: boolean }) {
   const url = useAuthedSrc(src);
   const isVideo = /\.(mp4|webm|mov|m4v)$/i.test(alt ?? "") || /\.(mp4|webm|mov)(\?|$)/i.test(src ?? "");
   if (isVideo) return <video src={url} controls preload="metadata" className="md-media" />;
-  return <img src={url} alt={alt} loading="lazy" className="md-media" />;
+  return <img src={url} alt={alt} loading={eager ? "eager" : "lazy"} className="md-media" />;
 }
 
 function FileLink({ href, children, ...rest }: ComponentProps<"a">) {
@@ -131,6 +131,8 @@ interface Props {
   notebookId?: string;
   /** Where a [[link]] goes, for pages outside the app (public pages). */
   wikiHref?: (title: string) => string;
+  /** Load pictures right away (for printing, where lazy loading never starts). */
+  eagerImages?: boolean;
 }
 
 /** Flip the n-th "- [ ]" / "- [x]" in the markdown (ignores fenced code). */
@@ -149,13 +151,13 @@ export function toggleTask(md: string, index: number): string {
     .join("\n");
 }
 
-export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor }: Props) {
+export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor, eagerImages }: Props) {
   let taskIndex = 0;
   const components: Components = {
     h1: ({ children: c }) => <h1 id={slugify(textOf(c))}>{c}</h1>,
     h2: ({ children: c }) => <h2 id={slugify(textOf(c))}>{c}</h2>,
     h3: ({ children: c }) => <h3 id={slugify(textOf(c))}>{c}</h3>,
-    img: ({ src, alt }) => <Media src={typeof src === "string" ? src : undefined} alt={alt} />,
+    img: ({ src, alt }) => <Media src={typeof src === "string" ? src : undefined} alt={alt} eager={eagerImages} />,
     a: FileLink,
     code({ className, children: c, ...rest }) {
       if (/language-mermaid/.test(className ?? "")) return <Mermaid code={String(c).trim()} />;

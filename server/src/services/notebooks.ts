@@ -152,3 +152,24 @@ export function deleteNotebook(ctx: Ctx, actor: Actor, idOrSlug: string) {
     }
   })();
 }
+
+/** Pages (everything but memos) of a notebook with their nesting, for the page tree. */
+export function notebookTree(ctx: Ctx, actor: Actor | null, idOrSlug: string) {
+  const { nb, role } = requireNotebook(ctx, actor, idOrSlug, "read");
+  const member = actor && (nb.owner_id === actor.user.id || ctx.db.prepare("SELECT 1 FROM notebook_members WHERE notebook_id = ? AND user_id = ?").get(nb.id, actor.user.id));
+  const rows = ctx.db
+    .prepare(
+      `SELECT id, title, slug, kind, pinned, parent_id, position, updated_at, visibility FROM notes
+       WHERE notebook_id = ? AND deleted_at IS NULL AND kind != 'memo'
+       ORDER BY COALESCE(position, 1e15), title COLLATE NOCASE`,
+    )
+    .all(nb.id) as { id: string; title: string; slug: string; kind: string; pinned: number; parent_id: string | null; position: number | null; updated_at: string; visibility: string }[];
+  const visible = rows.filter((r) => member || role !== "viewer" || r.visibility !== "private");
+  const ids = new Set(visible.map((r) => r.id));
+  return visible.map((r) => ({
+    id: r.id, title: r.title, slug: r.slug, kind: r.kind, pinned: !!r.pinned,
+    // A parent that is hidden or deleted shows the page at the top level instead.
+    parentId: r.parent_id && ids.has(r.parent_id) ? r.parent_id : null,
+    position: r.position, updatedAt: r.updated_at,
+  }));
+}

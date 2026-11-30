@@ -1,0 +1,149 @@
+/*
+ * Themes. Each one sets the colour variables from styles.css, and some add their own touches.
+ * <html data-theme="..."> picks one; "system" (no attribute) follows the device's light or dark mode.
+ * Effects that move stay off when the device asks for reduced motion.
+ */
+
+/* ---------- Forest (the original dark green) and Paper (the original light) ---------- */
+html[data-theme="forest"] {
+  --bg: #121c17; --bg-2: #17241d; --panel: #1b2a22; --panel-2: #213328; --border: #2b4034;
+  --text: #e6eee8; --muted: #93a79a; --accent: #5cc08a; --accent-2: #3e9b6a; --accent-text: #0d1a12;
+  --mark: rgba(240, 163, 58, 0.35); --shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  color-scheme: dark;
+}
+html[data-theme="paper"] {
+  --bg: #f6f4ee; --bg-2: #efece3; --panel: #ffffff; --panel-2: #f3f1ea; --border: #e0dccf;
+  --text: #1f2a24; --muted: #6b766f; --accent: #2f8f5b; --accent-2: #24734a; --accent-text: #ffffff;
+  --mark: rgba(240, 163, 58, 0.4); --shadow: 0 1px 3px rgba(60, 50, 30, 0.08);
+  color-scheme: light;
+}
+
+/* ---------- Dark: plain graphite, easy on the eyes ---------- */
+html[data-theme="dark"] {
+  --bg: #0e0f11; --bg-2: #141518; --panel: #18191d; --panel-2: #202227; --border: #2a2d33;
+  --text: #e4e6ea; --muted: #8b9099; --accent: #8ab4f8; --accent-2: #6d9be8; --accent-text: #0b1220;
+  --pencil: #f2b45a; --danger: #f28b82; --mark: rgba(138, 180, 248, 0.3); --shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+/* ---------- Nuclear: reactor-room black, radioactive green, hazard stripes ---------- */
+html[data-theme="nuclear"] {
+  --bg: #090c05; --bg-2: #0e1307; --panel: #12180a; --panel-2: #1a220e; --border: #2e3c14;
+  --text: #ecf8d4; --muted: #9db27a; --accent: #b6ff2e; --accent-2: #93d916; --accent-text: #0b1100;
+  --pencil: #ffd400; --danger: #ff5a36; --mark: rgba(182, 255, 46, 0.3); --shadow: 0 0 0 1px rgba(182, 255, 46, 0.04), 0 2px 10px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+html[data-theme="nuclear"] body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(182, 255, 46, 0.10), transparent 60%),
+    radial-gradient(800px 500px at -10% 110%, rgba(255, 212, 0, 0.06), transparent 60%),
+    var(--bg);
+}
+html[data-theme="nuclear"] .sidebar { border-right: 0; box-shadow: inset -6px 0 0 -2px transparent; position: relative; }
+html[data-theme="nuclear"] .sidebar::after {
+  content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 6px;
+  background: repeating-linear-gradient(-45deg, #ffd400 0 10px, #111 10px 20px); opacity: 0.85;
+}
+html[data-theme="nuclear"] .brand::after { content: "☢"; color: var(--pencil); margin-left: auto; font-size: 1.2rem; text-shadow: 0 0 8px rgba(255, 212, 0, 0.7); }
+html[data-theme="nuclear"] h1, html[data-theme="nuclear"] .md h2 { color: var(--accent); text-shadow: 0 0 12px rgba(182, 255, 46, 0.45); }
+html[data-theme="nuclear"] .btn.primary { box-shadow: 0 0 14px rgba(182, 255, 46, 0.45); text-transform: uppercase; letter-spacing: 0.05em; }
+html[data-theme="nuclear"] .card { border-color: #2e3c14; }
+html[data-theme="nuclear"] .side-link.active { box-shadow: inset 3px 0 0 var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme="nuclear"] .brand::after { animation: rk-pulse 2.4s ease-in-out infinite; }
+}
+
+/* ---------- Storms: thunderhead slate, electric blue, rain and the odd lightning flash ---------- */
+html[data-theme="storms"] {
+  --bg: #0d121b; --bg-2: #111827; --panel: #151d2c; --panel-2: #1c2638; --border: #2a3650;
+  --text: #e2e8f3; --muted: #8e9bb3; --accent: #7cc4ff; --accent-2: #54a8f0; --accent-text: #06121f;
+  --pencil: #ffe066; --danger: #ff7b7b; --mark: rgba(255, 224, 102, 0.3); --shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+html[data-theme="storms"] body {
+  background:
+    radial-gradient(900px 380px at 20% -8%, rgba(124, 196, 255, 0.10), transparent 70%),
+    radial-gradient(700px 300px at 90% 0%, rgba(150, 160, 190, 0.12), transparent 70%),
+    linear-gradient(180deg, #0f1522 0%, var(--bg) 40%);
+}
+html[data-theme="storms"] body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: 0.18;
+  background-image: repeating-linear-gradient(105deg, transparent 0 18px, rgba(180, 210, 255, 0.35) 18px 19px, transparent 19px 41px);
+}
+html[data-theme="storms"] body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; background: #dbeaff; opacity: 0;
+}
+html[data-theme="storms"] #root { position: relative; z-index: 1; }
+html[data-theme="storms"] .brand::after { content: "⚡"; margin-left: auto; color: var(--pencil); }
+html[data-theme="storms"] h1 { color: #f0f5ff; }
+html[data-theme="storms"] .btn.primary { background: linear-gradient(180deg, #8fd0ff, #4f9fe8); border-color: #4f9fe8; }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme="storms"] body::before { animation: rk-rain 0.9s linear infinite; }
+  html[data-theme="storms"] body::after { animation: rk-lightning 17s infinite; }
+}
+
+/* ---------- Tropical: sand, lagoon teal, coral and a sunset ---------- */
+html[data-theme="tropical"] {
+  --bg: #fff8ec; --bg-2: #fdeed6; --panel: #fffdf8; --panel-2: #fff3e0; --border: #f1d9b3;
+  --text: #1f3a3d; --muted: #6f8584; --accent: #00a693; --accent-2: #008577; --accent-text: #ffffff;
+  --pencil: #ff6f59; --danger: #e0453a; --mark: rgba(255, 196, 61, 0.45); --radius: 16px;
+  --shadow: 0 2px 10px rgba(255, 111, 89, 0.08);
+  color-scheme: light;
+}
+html[data-theme="tropical"] body {
+  background:
+    radial-gradient(600px 300px at 100% 0%, rgba(255, 196, 61, 0.35), transparent 70%),
+    radial-gradient(700px 360px at 85% -5%, rgba(255, 111, 89, 0.22), transparent 70%),
+    linear-gradient(180deg, #fff3df 0%, var(--bg) 35%);
+}
+html[data-theme="tropical"] .sidebar { background: linear-gradient(180deg, #e3f6f2 0%, #fdeed6 100%); }
+html[data-theme="tropical"] .brand::after { content: "🌴"; margin-left: auto; }
+html[data-theme="tropical"] h1, html[data-theme="tropical"] .md h2 { color: #ff6f59; }
+html[data-theme="tropical"] .btn.primary { background: linear-gradient(135deg, #00b8a3, #00a0c6); border-color: transparent; border-radius: 999px; }
+html[data-theme="tropical"] .tag { color: #b04a2e; background: rgba(255, 111, 89, 0.14); }
+
+/* ---------- Laser: synthwave black, neon magenta and cyan, a grid horizon and a sweeping beam ---------- */
+html[data-theme="laser"] {
+  --bg: #07060d; --bg-2: #0c0a17; --panel: #100d1f; --panel-2: #181331; --border: #3a1f5c;
+  --text: #f3eaff; --muted: #a596c8; --accent: #ff2bd6; --accent-2: #e01bbb; --accent-text: #12000f;
+  --pencil: #22e7ff; --danger: #ff4d6d; --mark: rgba(34, 231, 255, 0.3); --shadow: 0 0 0 1px rgba(255, 43, 214, 0.08), 0 4px 18px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+html[data-theme="laser"] body {
+  background:
+    radial-gradient(120% 40% at 50% 62%, rgba(255, 43, 214, 0.16), transparent 60%),
+    linear-gradient(180deg, #07060d 0%, #0d0820 58%, #170a2e 100%);
+}
+html[data-theme="laser"] body::before {
+  content: ""; position: fixed; left: -50%; right: -50%; bottom: 0; height: 100%; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(rgba(34, 231, 255, 0.7) 2px, transparent 2px),
+    linear-gradient(90deg, rgba(255, 43, 214, 0.7) 2px, transparent 2px);
+  background-size: 60px 40px; transform: perspective(600px) rotateX(70deg); transform-origin: bottom; opacity: 0.5;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 30%, #000 75%); mask-image: linear-gradient(to bottom, transparent 30%, #000 75%);
+}
+html[data-theme="laser"] body::after {
+  content: ""; position: fixed; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; z-index: 50;
+  background: linear-gradient(90deg, transparent, #22e7ff, #ff2bd6, transparent); box-shadow: 0 0 12px #ff2bd6; opacity: 0.8;
+}
+html[data-theme="laser"] #root { position: relative; z-index: 1; }
+html[data-theme="laser"] h1 { color: #fff; text-shadow: 0 0 6px #ff2bd6, 0 0 18px rgba(255, 43, 214, 0.6); }
+html[data-theme="laser"] .md h2 { color: var(--pencil); text-shadow: 0 0 10px rgba(34, 231, 255, 0.5); }
+html[data-theme="laser"] .card { border-color: rgba(34, 231, 255, 0.22); }
+html[data-theme="laser"] .btn.primary { box-shadow: 0 0 10px #ff2bd6, 0 0 24px rgba(255, 43, 214, 0.45); }
+html[data-theme="laser"] .side-link.active { box-shadow: inset 3px 0 0 var(--pencil), 0 0 12px rgba(34, 231, 255, 0.15); }
+html[data-theme="laser"] .brand { text-shadow: 0 0 8px rgba(34, 231, 255, 0.8); }
+html[data-theme="laser"] input:focus, html[data-theme="laser"] textarea:focus { box-shadow: 0 0 0 1px var(--pencil), 0 0 10px rgba(34, 231, 255, 0.35); }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme="laser"] body::after { animation: rk-beam 6s ease-in-out infinite; }
+  html[data-theme="laser"] body::before { animation: rk-grid 3s linear infinite; }
+}
+
+@keyframes rk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+@keyframes rk-rain { from { background-position: 0 0; } to { background-position: -12px 41px; } }
+@keyframes rk-lightning {
+  0%, 91%, 100% { opacity: 0; }
+  91.5% { opacity: 0.22; } 92% { opacity: 0.02; } 92.6% { opacity: 0.3; } 93.4% { opacity: 0; }
+}
+@keyframes rk-beam { 0%, 100% { transform: translateY(0); opacity: 0.8; } 50% { transform: translateY(100vh); opacity: 0.35; } }
+@keyframes rk-grid { from { background-position: 0 0; } to { background-position: 0 40px; } }

@@ -62,8 +62,8 @@ export function PublicPage() {
       <aside className="docs-nav">
         {book?.notebook.description && <p className="muted small">{book.notebook.description}</p>}
         <nav>
-          {book?.notes.map((n) => (
-            <Link key={n.id} to={`/${nb}/${n.slug}`} className={`side-link ${(page?.slug ?? "") === n.slug ? "active" : ""}`}>{n.title}</Link>
+          {book && nested(book.notes).map(({ n, depth }) => (
+            <Link key={n.id} to={`/${nb}/${n.slug}`} style={{ paddingLeft: 12 + depth * 14 }} className={`side-link ${(page?.slug ?? "") === n.slug ? "active" : ""}`}>{n.title}</Link>
           ))}
         </nav>
       </aside>
@@ -112,4 +112,18 @@ function NotFound() {
       </div>
     </div>
   );
+}
+
+/** Public guide pages in tree order (parents before their sub-pages), with their depth. */
+function nested(notes: Note[]) {
+  const ids = new Set(notes.map((n) => n.id));
+  const kids = new Map<string | null, Note[]>();
+  for (const n of notes) {
+    const p = n.parentId && ids.has(n.parentId) ? n.parentId : null;
+    kids.set(p, [...(kids.get(p) ?? []), n]);
+  }
+  const out: { n: Note; depth: number }[] = [];
+  const walk = (p: string | null, depth: number) => { for (const n of kids.get(p) ?? []) { out.push({ n, depth }); if (depth < 20) walk(n.id, depth + 1); } };
+  walk(null, 0);
+  return out;
 }

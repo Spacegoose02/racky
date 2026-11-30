@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
 import { UserAdmin, YourAccount } from "../components/Accounts";
 import { OneNoteImport, ServerSettings } from "../components/OneNoteImport";
+import { THEMES, getTheme, setTheme, type ThemeId } from "../theme";
 
 export function SettingsPage() {
   const { me, via, toast } = useStore();
@@ -40,6 +41,8 @@ export function SettingsPage() {
           <p className="muted small">Signed in with an API token on this device. <button className="link-btn" onClick={async () => { await signOutDevice(); location.reload(); }}>Sign out</button></p>
         )}
       </section>
+
+      <Appearance />
 
       <YourAccount />
       {me?.isAdmin && <UserAdmin />}
@@ -110,5 +113,24 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}
         </table>
       </section>
     </div>
+  );
+}
+
+/** Theme picker. The choice is kept on this device. */
+function Appearance() {
+  const [theme, set] = useState<ThemeId>(getTheme);
+  return (
+    <section className="card pad">
+      <h2>Theme</h2>
+      <div className="theme-grid">
+        {THEMES.map((t) => (
+          <button key={t.id} type="button" className={`theme-card ${theme === t.id ? "on" : ""}`} onClick={() => { setTheme(t.id); set(t.id); }} aria-pressed={theme === t.id}>
+            <span className="theme-swatch" style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 0 55%, ${t.swatch[1]} 55% 78%, ${t.swatch[2]} 78%)` }} />
+            <b>{t.name}</b>
+            <span className="muted small">{t.hint}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
