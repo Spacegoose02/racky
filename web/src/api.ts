@@ -1,3 +1,4 @@
+import type { PropDef, PropValue } from "./props";
 // Thin client for the Racky server API. Same origin in the browser; the Tauri apps
 // will set a server URL and an API token (stored in localStorage here).
 
@@ -274,6 +275,14 @@ const net = {
     ),
   publicSearch: (nb: string, q: string, version?: string) =>
     request<{ results: { slug: string; title: string; snippet: string }[] }>("GET", `/public/${encodeURIComponent(nb)}/search${qs({ q, v: version })}`),
+  database: (nb: string) => request<Database>("GET", `/notebooks/${encodeURIComponent(nb)}/database`),
+  setProps: (nb: string, props: Omit<PropDef, "guessed">[]) => request<{ props: PropDef[] }>("PUT", `/notebooks/${encodeURIComponent(nb)}/props`, { props }),
+  createView: (nb: string, v: { name: string; layout: DbView["layout"]; config?: DbView["config"] }) =>
+    request<DbView>("POST", `/notebooks/${encodeURIComponent(nb)}/views`, v),
+  updateView: (id: string, v: Partial<Pick<DbView, "name" | "layout" | "config" | "position">>) => request<DbView>("PATCH", `/views/${id}`, v),
+  deleteView: (id: string) => request<void>("DELETE", `/views/${id}`),
+  setNoteProps: (id: string, set: Record<string, PropValue | number | boolean | null>) =>
+    request<{ note: Note; props: Record<string, PropValue> }>("PATCH", `/notes/${id}/props`, { set }),
   site: (nb: string) => request<{ site: Site; versions: SiteVersion[] }>("GET", `/notebooks/${encodeURIComponent(nb)}/site`),
   updateSite: (nb: string, patch: Partial<Site>) =>
     request<{ site: Site; versions: SiteVersion[] }>("PATCH", `/notebooks/${encodeURIComponent(nb)}/site`, patch),
@@ -403,3 +412,10 @@ export interface Site {
 }
 export interface SiteVersion { id?: string; label: string; notes?: string; createdAt: string; pages?: number }
 export interface PublicSite { notebook: Notebook; notes: Note[]; site: Site; versions: SiteVersion[]; version?: SiteVersion }
+
+export interface DbView {
+  id: string; name: string; layout: "table" | "board" | "calendar"; position: number; updatedAt: string;
+  config: { groupBy?: string; dateKey?: string; columns?: string[]; sort?: { key: string; dir: "asc" | "desc" }; filter?: string };
+}
+export interface DbRow { id: string; slug: string; title: string; kind: NoteKind; pinned: boolean; parentId: string | null; createdAt: string; updatedAt: string; props: Record<string, PropValue> }
+export interface Database { notebookId: string; role: "owner" | "editor" | "viewer"; props: PropDef[]; views: DbView[]; rows: DbRow[] }

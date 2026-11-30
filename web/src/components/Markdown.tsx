@@ -10,6 +10,7 @@ import { attachmentBlob, auth, fileUrl, offlineEnabled } from "../api";
 import { slugify } from "../util";
 import { WIKI_RE, wikiHref } from "../wikilinks";
 import { rehypeBlocks } from "../blocks";
+import { asList, splitFrontMatter } from "../props";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
@@ -184,14 +185,27 @@ export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor
       );
     },
   };
+  // Front matter holds the note's properties: show them as a small table, not as raw text.
+  const fm = splitFrontMatter(children);
+  const entries = Object.entries(fm.props);
   return (
     <div className="md">
+      {entries.length > 0 && (
+        <dl className="md-props">
+          {entries.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{asList(v).map((x, i) => <span key={i} className="prop-val">{x}</span>)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeBlocks, [rehypeWiki, { from: notebookId, href: hrefFor }], rehypeTags, rehypeKatex, [rehypeHighlight, { detect: false }]]}
         components={components}
       >
-        {children}
+        {fm.raw ? fm.body : children}
       </ReactMarkdown>
     </div>
   );

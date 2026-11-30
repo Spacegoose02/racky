@@ -60,3 +60,22 @@ and Figma. Printed and exported notes show the link instead.
 | `@` | Mention someone |
 | `:smile` | Emoji |
 | Ctrl+K | Command palette |
+
+## Properties and database views
+
+Put properties at the very top of a page, between two `---` lines:
+
+```
+---
+status: Doing
+due: 2026-12-03
+labels: [web, design]
+---
+# Website redesign
+```
+
+The page shows them as a small table. On a notebook's page, **+ View** adds a **Table** (edit values in place,
+click a heading to sort), a **Board** (one column per value of a property such as `status`; drag cards between
+columns) or a **Calendar** (by a date property; drag pages to another day). **Properties** sets each one's type and,
+for select properties, the choices and their order. Filter a view with words or `status=Done`, `-owner=@bob`.
+Search understands the same `key=value` filters.

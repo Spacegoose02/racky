@@ -325,6 +325,35 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (version_id, note_id)
   );
   `,
+  // 13: database views: property types per notebook, values parsed from each note's front matter, saved views
+  `
+  CREATE TABLE notebook_props (
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    type TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '[]',
+    position REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (notebook_id, key)
+  );
+  CREATE TABLE note_props (
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL
+  );
+  CREATE INDEX note_props_note ON note_props(note_id);
+  CREATE INDEX note_props_kv ON note_props(key, value);
+  CREATE TABLE notebook_views (
+    id TEXT PRIMARY KEY,
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    layout TEXT NOT NULL,
+    config TEXT NOT NULL DEFAULT '{}',
+    position REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX notebook_views_nb ON notebook_views(notebook_id);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

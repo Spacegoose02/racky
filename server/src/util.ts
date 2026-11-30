@@ -56,7 +56,9 @@ export function extractTags(markdown: string): string[] {
 }
 
 export function deriveTitle(content: string): string {
-  const firstLine = content.split("\n").find((l) => l.trim().length > 0) ?? "";
+  // Front matter (--- key: value ---) holds properties, not the title.
+  const body = content.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+  const firstLine = body.split("\n").find((l) => l.trim().length > 0) ?? "";
   return firstLine.replace(/^#+\s*/, "").trim().slice(0, 120) || "Untitled";
 }
 

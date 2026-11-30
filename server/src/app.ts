@@ -30,6 +30,7 @@ import * as T from "./services/templates.js";
 import * as CM from "./services/comments.js";
 import * as FT from "./services/fileText.js";
 import * as SITE from "./services/sites.js";
+import * as DB from "./services/database.js";
 
 export { VERSION };
 
@@ -51,6 +52,7 @@ export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
   ACC.bootstrapAdmin(ctx);
   LK.backfillLinks(ctx);
+  LK.backfillProps(ctx);
   // Read text out of attachments that don't have it yet (new install, or tools added since).
   setTimeout(() => void FT.indexFiles(ctx), 3000).unref();
 
@@ -246,6 +248,15 @@ export function createApp(ctx: Ctx) {
   });
 
   // Export / import a notebook (zip of markdown + attachments).
+  api.get("/notebooks/:id/database", (c) => c.json(DB.database(ctx, actor(c), c.req.param("id"))));
+  api.put("/notebooks/:id/props", async (c) => c.json(DB.setProps(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.PropsPut))));
+  api.post("/notebooks/:id/views", async (c) => c.json(DB.createView(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.ViewCreate)), 201));
+  api.patch("/views/:id", async (c) => c.json(DB.updateView(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.ViewUpdate))));
+  api.delete("/views/:id", (c) => {
+    DB.deleteView(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.patch("/notes/:id/props", async (c) => c.json(DB.patchNoteProps(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.PropsPatch))));
   api.get("/notebooks/:id/site", (c) => c.json(SITE.getSite(ctx, actor(c), c.req.param("id"))));
   api.patch("/notebooks/:id/site", async (c) => c.json(SITE.updateSite(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.SiteUpdate))));
   api.post("/notebooks/:id/versions", async (c) =>

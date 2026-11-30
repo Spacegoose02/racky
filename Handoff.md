@@ -113,7 +113,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`),
 `note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
 `attachment_text` + `attachment_fts` (words found in files), `notebook_sites` (doc-site look, custom `domain`),
-`site_versions` + `site_version_pages` (frozen copies of a public notebook's pages).
+`site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
+`note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -242,7 +243,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    pdftotext/tesseract when installed, both in the Docker image); versioned doc sites (done: `services/sites.ts`; site title, emoji logo, theme, home page,
    footer and custom domain in Notebook settings > Doc site; "Publish" freezes the public pages at `/<nb>/v/<label>`;
    version picker, old-version banner and `/` search on the public layout; a site domain serves only that site).
-6. **Database views**: notes as table, board or calendar with custom properties.
+6. **Database views** (done: `services/database.ts`; properties are front matter, indexed into `note_props` on every
+   save and once at startup for old notes; `DatabaseView.tsx` has table, board and calendar, tabs above a notebook;
+   search `key=value`). Offline search in the apps (`web/src/query.ts`) doesn't do `key=value` yet.
 7. **Trust and safety**: audit log; comment-only access and expiring share links; one-click restore from backup;
    end-to-end encrypted private notebooks (these can't be searched on the server or read by agents).
 8. **Capture**: web clipper browser extension; email-to-note; Telegram and Discord capture; voice notes with transcription.

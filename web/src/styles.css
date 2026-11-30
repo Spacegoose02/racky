@@ -594,3 +594,68 @@ label.stack { display: grid; gap: 6px; }
 .site-settings .grid2 { display: grid; grid-template-columns: 80px 1fr; gap: 10px; }
 .site-versions { display: flex; flex-direction: column; gap: 4px; }
 .site-versions .row { align-items: center; }
+
+/* Database views: tabs, table, board, calendar */
+.view-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.view-tab { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); padding: 7px 10px; cursor: pointer; font: inherit; font-size: 0.9rem; }
+.view-tab:hover { color: var(--text); }
+.view-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.view-add { position: relative; }
+.view-menu { position: absolute; top: 100%; left: 0; z-index: 20; display: flex; flex-direction: column; padding: 4px; min-width: 150px; }
+.view-menu button { display: flex; gap: 8px; align-items: center; background: none; border: 0; color: var(--text); padding: 8px 10px; border-radius: 6px; cursor: pointer; font: inherit; text-align: left; }
+.view-menu button:hover { background: var(--bg-3, rgba(127, 127, 127, 0.12)); }
+.db-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.db-filter { flex: 1 1 240px; max-width: 360px; min-width: 0 !important; padding: 6px 10px; }
+.db-opt { display: flex; flex-direction: row !important; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+.db-opt select { width: auto; min-width: 0 !important; padding: 4px 8px; }
+.prop-val { display: inline-block; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.82rem; line-height: 1.5; white-space: nowrap; }
+.db-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.db-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+.db-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.db-table th { text-align: left; font-weight: 600; font-size: 0.8rem; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: pointer; white-space: nowrap; user-select: none; background: var(--bg-2); }
+.db-table td { padding: 2px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; min-width: 110px; }
+.db-table td.db-title { padding: 6px 10px; min-width: 200px; font-weight: 500; }
+.db-table .db-narrow { min-width: 0; width: 1%; white-space: nowrap; }
+.db-table tr:hover td { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.db-cell { width: 100%; min-width: 0 !important; border: 1px solid transparent; background: transparent; padding: 5px 6px; border-radius: 6px; font: inherit; color: inherit; min-height: 30px; }
+.db-cell.text.editable { cursor: text; }
+.db-cell.text.editable:hover, .db-cell:focus { border-color: var(--border); }
+.db-cell.sel { border-radius: 999px; padding: 2px 8px; width: auto; min-height: 0; }
+.db-cell.sel.empty { color: var(--muted); }
+.db-new input { border: 0; background: transparent; width: 100%; padding: 8px 4px; min-width: 0 !important; }
+.db-board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 12px; }
+.db-lane { flex: 0 0 260px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+.db-lane.over { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
+.db-lane header { display: flex; align-items: center; gap: 8px; }
+.db-card { padding: 10px 12px; cursor: grab; display: flex; flex-direction: column; gap: 6px; }
+.db-card:active { cursor: grabbing; }
+.db-card-title { color: var(--text); font-weight: 500; }
+.db-add { background: none; border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); padding: 6px; cursor: pointer; font: inherit; }
+.db-add:hover { color: var(--text); border-color: var(--muted); }
+.db-add.compact { border: 0; padding: 0 4px; opacity: 0; }
+.db-cal-day:hover .db-add.compact { opacity: 1; }
+.db-add-input { min-width: 0 !important; padding: 4px 8px; font-size: 0.85rem; }
+.db-cal-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.db-cal-head b { min-width: 150px; text-align: center; }
+.db-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.db-cal-dow { padding: 6px 8px; background: var(--bg-2); border-bottom: 1px solid var(--border); }
+.db-cal-day { min-height: 96px; padding: 4px 6px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.db-cal-day:nth-child(7n) { border-right: 0; }
+.db-cal-day.out { opacity: 0.45; }
+.db-cal-day.today .db-cal-num span { background: var(--accent); color: var(--bg); border-radius: 999px; padding: 0 7px; font-weight: 600; }
+.db-cal-day.over, .db-undated.over { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.db-cal-num { display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; color: var(--muted); }
+.db-cal-item { display: block; font-size: 0.8rem; padding: 2px 6px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab; }
+.db-cal-item:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.db-undated { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border-radius: 8px; }
+.db-props { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.db-props .row input, .db-props .row select { min-width: 0 !important; flex: 1; }
+.md-props { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 0.88rem; }
+.md-props > div { display: contents; }
+.md-props dt { color: var(--muted); }
+.md-props dd { margin: 0; display: flex; gap: 4px; flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .db-cal-day { min-height: 64px; }
+  .db-cal-item { font-size: 0.7rem; padding: 1px 3px; }
+}
+.page.page-wide { max-width: 1400px; }

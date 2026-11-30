@@ -114,8 +114,21 @@ Search syntax: free words must all appear (prefix match), `"exact phrase"`, `-wo
 Filters: `#tag` / `tag:x`, `-#tag`, `notebook:slug` (or `nb:`, title works too), `kind:note|memo|guide`, `title:word`,
 `is:pinned|shared|mine|public`, `has:attachment|image|link|backlinks|task|open-task|children` (and `-has:`),
 `after:` / `updated:`, `before:`, `created:` (dates: `2026-01-31`, `2026-01`, `today`, `yesterday`, `7d`, `2w`, `3m`, `1y`),
-`in:trash`, `sort:updated|created|title|relevance`. A query of only filters lists matching notes, newest first.
+`in:trash`, `sort:updated|created|title|relevance`, and properties from front matter: `status=done`, `-status=done`,
+`priority!=low`, `due=` (has any value). A query of only filters lists matching notes, newest first.
 `query.unknown` lists anything that looked like a filter but wasn't one.
+
+## Database views
+Properties are front matter at the top of a note (`---\nstatus: Doing\ndue: 2026-12-03\n---`). The notebook stores
+their types and its saved views.
+
+| GET | `/notebooks/:id/database` | `{ notebookId, role, props: [{ key, type, options, guessed? }], views, rows: [{ id, slug, title, props, updatedAt, ... }] }`. Memos are left out. Undeclared keys found in notes come back with a guessed type |
+|---|---|---|
+| PUT | `/notebooks/:id/props` | editor: `{ props: [{ key, type, options? }] }` replaces the declared list. Types: text, number, select, multi, date, checkbox, url, person |
+| POST | `/notebooks/:id/views` | editor: `{ name, layout: table\|board\|calendar, config?: { groupBy, dateKey, columns, sort: { key, dir }, filter } }` |
+| PATCH | `/views/:id` | editor: any of those |
+| DELETE | `/views/:id` | editor |
+| PATCH | `/notes/:id/props` | `{ set: { key: value \| [values] \| null }, baseVersion? }` rewrites the front matter (null removes a key) as a normal edit -> `{ note, props, conflict }` |
 
 ## Comments, mentions and the inbox
 Anyone who can read a note can comment on it (viewers too, not read-only tokens). Replies are one level deep

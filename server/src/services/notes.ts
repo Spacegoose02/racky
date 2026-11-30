@@ -5,6 +5,7 @@ import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, 
 import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteShareRole } from "./sharing.js";
 import { setLinks } from "./links.js";
+import { indexProps } from "./database.js";
 import { smartSearch } from "./search.js";
 import { commentCount, notifyNoteMentions } from "./comments.js";
 import { forbidden as forbiddenErr } from "../util.js";
@@ -213,6 +214,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
     setTags(ctx, id, input.content);
     claimAttachments(ctx, id, actor.user.id, input.content);
     setLinks(ctx, id, input.content);
+    indexProps(ctx, id, input.content);
     addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
     notifyNoteMentions(ctx, actor, id, "", input.content);
   })();
@@ -322,6 +324,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
       setTags(ctx, note.id, content);
       claimAttachments(ctx, note.id, actor.user.id, content);
       setLinks(ctx, note.id, content);
+      indexProps(ctx, note.id, content);
       addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
       if (content !== note.content) notifyNoteMentions(ctx, actor, note.id, note.content, content);
     }

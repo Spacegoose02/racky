@@ -1,3 +1,4 @@
+import { indexProps } from "./database.js";
 import type { Actor, Ctx } from "./context.js";
 import { slugify } from "../util.js";
 import { READABLE_NOTE_SQL, readableNoteBinds } from "./notebooks.js";
@@ -41,6 +42,16 @@ export function setLinks(ctx: Ctx, noteId: string, content: string) {
 }
 
 /** Index links for notes saved before links existed (runs once). */
+/** Index front matter properties of notes written before database views existed (once). */
+export function backfillProps(ctx: Ctx) {
+  if (ctx.db.prepare("SELECT value FROM counters WHERE name = 'props_indexed'").get()) return;
+  ctx.db.transaction(() => {
+    const rows = ctx.db.prepare("SELECT id, content FROM notes WHERE content LIKE '---%'").all() as { id: string; content: string }[];
+    for (const r of rows) indexProps(ctx, r.id, r.content);
+    ctx.db.prepare("INSERT INTO counters (name, value) VALUES ('props_indexed', 1)").run();
+  })();
+}
+
 export function backfillLinks(ctx: Ctx) {
   const done = ctx.db.prepare("SELECT value FROM counters WHERE name = 'links_indexed'").get();
   if (done) return;

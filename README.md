@@ -1,7 +1,7 @@
 # 🦝 Racky
 
 Self-hosted notebook, memos and knowledge base. Markdown notes with tags, history,
-full-text search, attachments up to 1 GB, public doc sites for setup guides (with versions, themes and custom domains), offline sync
+full-text search, attachments up to 1 GB, database views (table, board, calendar), public doc sites for setup guides (with versions, themes and custom domains), offline sync
 for desktop and Android apps, and API access for AI agents.
 
 Integrations: keep a repo's README and docs from GitHub or Forgejo in a notebook, import

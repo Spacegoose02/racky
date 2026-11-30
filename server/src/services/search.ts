@@ -11,6 +11,7 @@ import { badRequest, forbidden, newId, notFound, now, slugify } from "../util.js
  *
  *   #tag  tag:x  -#tag      notebook:slug (nb:)   kind:note|memo|guide   title:word
  *   is:pinned is:shared is:mine is:public           in:trash
+ *   status=done -status=done priority!=low due=  (properties from front matter)
  *   has:attachment has:image has:link has:backlinks has:task has:open-task has:children
  *   after:2026-01-01  before:2026-02-01  updated:7d (also 2w, 3m, 1y, today, yesterday)
  *   created:30d   sort:updated|created|title|relevance
@@ -26,6 +27,7 @@ export interface ParsedQuery {
   titles: string[];
   is: string[];
   has: string[];
+  props: { key: string; value: string; neg: boolean }[];
   notHas: string[];
   after?: string;
   before?: string;
@@ -66,7 +68,7 @@ export function parseWhen(v: string, ref = new Date()): string | null {
 export function parseQuery(q: string): ParsedQuery {
   const p: ParsedQuery = {
     words: [], phrases: [], exclude: [], tags: [], notTags: [], notebooks: [], kinds: [], titles: [],
-    is: [], has: [], notHas: [], trash: false, unknown: [],
+    is: [], has: [], notHas: [], trash: false, unknown: [], props: [],
   };
   const re = /(-?)(?:([a-z]+):)?(?:"([^"]*)"|(\S+))/gi;
   for (const m of q.matchAll(re)) {
@@ -75,6 +77,13 @@ export function parseQuery(q: string): ParsedQuery {
     const raw = m[3] ?? m[4] ?? "";
     const quoted = m[3] !== undefined;
     if (!raw) continue;
+    const pm = !key && !quoted ? raw.match(/^([a-z][a-z0-9_-]{0,39})(!?=)(.*)$/i) : null;
+    if (pm) {
+      // Database properties from front matter: status=done, -status=done, priority!=low, due= (has any value)
+      const v = pm[3]!.replace(/^"(.*)"$/, "$1");
+      p.props.push({ key: pm[1]!.toLowerCase(), value: v, neg: neg !== (pm[2] === "!=") });
+      continue;
+    }
     if (!key) {
       if (!quoted && raw.startsWith("#") && raw.length > 1) {
         (neg ? p.notTags : p.tags).push(raw.slice(1).toLowerCase());
@@ -113,7 +122,7 @@ const words = (s: string) => s.match(/[\p{L}\p{N}_]+/gu) ?? [];
 /** True when the query does more than plain words (so the UI can show it as a smart filter). */
 export const hasFilters = (p: ParsedQuery) =>
   !!(p.tags.length || p.notTags.length || p.notebooks.length || p.kinds.length || p.titles.length || p.is.length ||
-    p.has.length || p.notHas.length || p.after || p.before || p.createdAfter || p.trash || p.sort || p.exclude.length || p.phrases.length);
+    p.has.length || p.notHas.length || p.props.length || p.after || p.before || p.createdAfter || p.trash || p.sort || p.exclude.length || p.phrases.length);
 
 const likeEsc = (s: string) => s.replace(/[\\%_]/g, (c) => "\\" + c);
 
@@ -154,6 +163,13 @@ export function smartSearch(ctx: Ctx, actor: Actor, q: string, opts: { notebookI
       where.push("(n.notebook_id NOT IN (SELECT id FROM notebooks WHERE owner_id = ?) OR n.id IN (SELECT note_id FROM note_shares) OR n.notebook_id IN (SELECT notebook_id FROM notebook_members))");
       binds.push(actor.user.id);
     }
+  }
+  for (const pr of p.props) {
+    const sub = pr.value
+      ? "n.id IN (SELECT note_id FROM note_props WHERE key = ? AND value = ? COLLATE NOCASE)"
+      : "n.id IN (SELECT note_id FROM note_props WHERE key = ?)";
+    where.push(pr.neg ? `NOT ${sub}` : sub);
+    binds.push(pr.key, ...(pr.value ? [pr.value] : []));
   }
   for (const h of p.has) where.push(HAS_SQL[h]!);
   for (const h of p.notHas) where.push(`NOT ${HAS_SQL[h]!}`);

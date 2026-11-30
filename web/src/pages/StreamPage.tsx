@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { api, type Note } from "../api";
+import { api, type DbView, type Note } from "../api";
+import { DatabaseView, ViewTabs } from "../components/DatabaseView";
 import { useStore } from "../store";
 import { Composer } from "../components/Composer";
 import { NoteCard } from "../components/NoteCard";
@@ -13,7 +14,7 @@ import { dayLabel } from "../util";
 /** The memo timeline: all notes, one notebook, a tag, pinned, or the trash. */
 export function StreamPage({ trash }: { trash?: boolean }) {
   const { slug } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const { notebooks, toast } = useStore();
   const tag = params.get("tag") ?? undefined;
   const pinned = params.get("pinned") ? true : undefined;
@@ -23,6 +24,15 @@ export function StreamPage({ trash }: { trash?: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editNb, setEditNb] = useState(false);
+  // Saved database views of this notebook (table, board, calendar); ?view=<id> opens one.
+  const [views, setViews] = useState<DbView[]>([]);
+  const viewId = params.get("view");
+  const activeView = views.find((v) => v.id === viewId) ?? null;
+  useEffect(() => {
+    setViews([]);
+    if (nb && navigator.onLine) api.database(nb.id).then((d) => setViews(d.views)).catch(() => {});
+  }, [nb?.id]);
+  const pickView = (id: string | null) => setParams(id ? { view: id } : {}, { replace: true });
 
   const load = useCallback(
     async (before?: string) => {
@@ -67,7 +77,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
     setNotes((prev) => (n ? prev.map((x) => (x.id === id ? { ...x, ...n } : x)) : prev.filter((x) => x.id !== id)));
 
   return (
-    <div className="page stream">
+    <div className={`page stream ${activeView ? "page-wide" : ""}`}>
       <div className="page-head">
         <h1>{title}</h1>
         {nb && nb.role === "owner" && (
@@ -79,6 +89,15 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
+      {nb && !tag && (views.length > 0 || nb.role !== "viewer") && (
+        <ViewTabs notebookId={nb.id} views={views} active={activeView?.id ?? null} canEdit={nb.role !== "viewer"} onPick={pickView}
+          onCreated={(v) => { setViews((vs) => (vs.some((x) => x.id === v.id) ? vs.map((x) => (x.id === v.id ? v : x)) : [...vs, v])); pickView(v.id); }} />
+      )}
+      {nb && activeView ? (
+        <DatabaseView key={activeView.id} notebookId={nb.id} view={activeView}
+          onViewChange={(v) => setViews((vs) => vs.map((x) => (x.id === v.id ? v : x)))}
+          onViewDeleted={() => { setViews((vs) => vs.filter((x) => x.id !== activeView.id)); pickView(null); }} />
+      ) : (<>
       {nb && !tag && <PageTree notebookId={nb.id} title="Pages" />}
       {!trash && !pinned && !shared && (nb?.role !== "viewer") && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
@@ -97,6 +116,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         </div>
       )}
       {cursor && <button className="btn wide" disabled={loading} onClick={() => load(cursor)}>{loading ? "Loading…" : "Load more"}</button>}
+      </>)}
       {editNb && nb && <NotebookDialog notebook={nb} onClose={() => setEditNb(false)} />}
     </div>
   );
