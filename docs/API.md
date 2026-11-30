@@ -96,6 +96,7 @@ The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: ever
 | POST | `/notes` | `{ notebookId, content, title?, slug?, pinned?, kind?, visibility?, id? }` |
 | GET | `/notes/:id` | full note |
 | PATCH | `/notes/:id` | any field above + `baseVersion` → `{ note, conflict }` |
+| POST | `/notes/:id/live` | live editing ticket → `{ ticket, path, canWrite, editors }` (409 for encrypted notes) |
 | DELETE | `/notes/:id` | to trash |
 | POST | `/notes/:id/untrash` | |
 | GET | `/notes/:id/history` | revisions, newest first |
@@ -170,6 +171,12 @@ visibility are refused. Lists return their whole `content` instead of an `excerp
 - `POST /capture/hooks/:id/relink` (Telegram/Discord): forget linked chats/accounts and make a new code.
 - `POST /attachments/:id/transcribe` -> `{ text }` (audio only; 409 when no service is set up).
 - Admin: `GET`/`PUT /admin/transcription { url?, key?|null, model?, language? }` -> `{ url, model, language, hasKey, enabled }`.
+
+## Live editing
+`GET ws(s)://<server>/api/live/<noteId>?ticket=<ticket>` (ticket from `POST /notes/:id/live`, good for 12 hours) speaks the
+standard y-websocket protocol: Yjs sync and awareness messages for one `Y.Text` named `content`, which is the note's
+markdown. The server saves the text into the note (source `live`) about 1.5 s after the last change. Viewers receive
+changes; their own edits are ignored. Works with `y-websocket`'s `WebsocketProvider(base + "/api/live", noteId, doc, { params: { ticket } })`.
 
 ## Ask your notes (see docs/ai.md)
 - `GET /ask` -> `{ enabled, provider, model }`.

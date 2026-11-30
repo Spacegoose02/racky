@@ -27,7 +27,7 @@ write notes through API tokens and the MCP server at `/mcp`.
 | Sign-in | Tinyauth forward-auth in Nginx Proxy Manager sets `Remote-User` / `Remote-Email` / `Remote-Name`; Racky trusts them only with `RACKY_TRUST_PROXY_HEADERS=true` |
 | Fallback sign-in | One built-in admin login (`RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD`), HttpOnly cookie session for 30 days, 5 wrong tries = 1 minute lockout per IP. Off when no password is set |
 | Apps, agents, scripts | API tokens (`Authorization: Bearer rk_...`), scope `read` or `write`, stored hashed |
-| Conflicts | Last write received by the server wins. Every content change is a revision; the losing text stays in history and can be restored. A stale `baseVersion` returns `conflict: true` and marks the revision |
+| Conflicts | In the web editor, people with the same note open edit one shared Yjs document (live editing, v0.19), so nothing is lost. Everywhere else (API, MCP, apps offline), last write received by the server wins. Every content change is a revision; the losing text stays in history and can be restored. A stale `baseVersion` returns `conflict: true` and marks the revision |
 | Upload limit | 1 GB (`RACKY_MAX_UPLOAD_BYTES`). Uploads are the raw request body, streamed to disk, never multipart |
 | Deletes | Soft delete (trash). Deletions sync to devices as tombstones (`deletedAt`) |
 | Admins | First user is admin, plus `RACKY_ADMIN_USERS`. Admins can run backups but can't read other people's private notebooks |
@@ -275,7 +275,13 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    blocks with `citations.enabled`, streamed `citations_delta` become `cite` events at the end of each text block;
    server-side fallback on with `fallbacks: "default"`), or any OpenAI-compatible `/chat/completions` (Ollama, LM Studio)
    asked to write `[n]`, which the server turns into the same `cite` events. `POST /api/ask` streams SSE. See docs/ai.md.
-10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.
+10. **Live collaborative editing** (done: `services/live.ts` serves y-websocket at `/api/live/<noteId>` on the same
+   HTTP server (`attachLive` in index.ts); a ticket from `POST /notes/:id/live` because websockets can't send headers.
+   One `Y.Doc` per open note, text in `Y.Text "content"`; saved into the note 1.5 s after typing stops (source `live`),
+   Yjs state kept in `note_live` so reconnecting editors merge instead of doubling text; API/MCP/app edits are merged in
+   through `noteHooks.changed` in notes.ts. Viewers receive but can't send. `web/src/live.ts` binds the textarea with a
+   prefix/suffix diff and maps the cursor through remote deltas; falls back to PATCH saving after 15 s offline.
+   Not yet: other people's cursors drawn in the textarea, live title edits.)
 
 ## Open questions for the owner
 

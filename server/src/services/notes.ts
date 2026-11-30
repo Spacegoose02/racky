@@ -30,7 +30,10 @@ export interface NoteRow {
   position: number | null;
 }
 
-export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import" | "capture";
+export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import" | "capture" | "live";
+
+/** Called after a note's text changed (not for encrypted notes). Live editing uses it to pass API/app edits to open editors. */
+export const noteHooks: { changed?: (ctx: Ctx, noteId: string, content: string, source: Source) => void } = {};
 
 export interface NoteView {
   id: string; notebookId: string; slug: string; title: string; content?: string; excerpt?: string; tags: string[];
@@ -95,7 +98,7 @@ export const NoteUpdate = z.object({
   baseVersion: z.number().int().positive().optional(),
 });
 
-function rawNote(ctx: Ctx, id: string): NoteRow | undefined {
+export function rawNote(ctx: Ctx, id: string): NoteRow | undefined {
   return ctx.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as NoteRow | undefined;
 }
 
@@ -313,7 +316,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
   const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
   // Only while typing in the web editor: API, MCP and file writes keep their address stable.
-  const followTitle = !enc && source === "web" && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
+  const followTitle = !enc && (source === "web" || source === "live") && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
   const slug =
     patch.slug !== undefined || notebookId !== note.notebook_id || followTitle
       ? uniqueNoteSlug(ctx, notebookId, patch.slug || (followTitle ? title : note.slug), note.id)
@@ -357,6 +360,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
       if (!enc && content !== note.content) notifyNoteMentions(ctx, actor, note.id, note.content, content);
     }
   })();
+  if (textChanged && !enc && content !== note.content) noteHooks.changed?.(ctx, note.id, content, source);
   return { note: noteView(ctx, rawNote(ctx, note.id)!), conflict };
 }
 

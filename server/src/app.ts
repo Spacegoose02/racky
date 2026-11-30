@@ -36,6 +36,7 @@ import * as SL from "./services/shareLinks.js";
 import * as CAP from "./services/capture.js";
 import * as BOT from "./services/bots.js";
 import * as ASK from "./services/ask.js";
+import * as LIVE from "./services/live.js";
 import { streamSSE } from "hono/streaming";
 
 export { VERSION };
@@ -526,6 +527,9 @@ export function createApp(ctx: Ctx) {
     }
     return c.json(r);
   });
+
+  // Live editing: a ticket for the websocket at /api/live/<noteId> (see services/live.ts and index.ts).
+  api.post("/notes/:id/live", (c) => c.json(LIVE.createTicket(ctx, actor(c), c.req.param("id"))));
 
   // ---- Ask your notes (AI answers with citations) ----
   api.get("/ask", (c) => c.json({ enabled: ASK.aiEnabled(ctx), provider: ASK.aiConfig(ctx).provider, model: ASK.aiConfig(ctx).model }));

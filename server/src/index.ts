@@ -8,6 +8,7 @@ import { scheduleSourceSync } from "./services/sources.js";
 import { startBots, stopAllBots } from "./services/bots.js";
 import { getUser } from "./services/users.js";
 import { anyPasswords } from "./services/accounts.js";
+import { attachLive } from "./services/live.js";
 
 const config = loadConfig();
 fs.mkdirSync(config.attachmentsDir, { recursive: true });
@@ -30,9 +31,11 @@ scheduleSourceSync(ctx, (userId) => {
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`[racky] v${VERSION} listening on :${info.port}, data in ${config.dataDir}`);
 });
+const live = attachLive(ctx, server as import("node:http").Server);
 
 const shutdown = () => {
   stopAllBots();
+  live.close(); // saves what's being edited
   server.close();
   ctx.db.close();
   process.exit(0);

@@ -418,6 +418,14 @@ const MIGRATIONS: string[] = [
   `
   UPDATE notebooks SET slug = 'ask-notebook' WHERE slug = 'ask' AND NOT EXISTS (SELECT 1 FROM notebooks WHERE slug = 'ask-notebook');
   `,
+  // 18: live editing keeps each note's shared editing state (a Yjs document), so editors that reconnect merge cleanly.
+  `
+  CREATE TABLE note_live (
+    note_id TEXT PRIMARY KEY REFERENCES notes(id) ON DELETE CASCADE,
+    state BLOB NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

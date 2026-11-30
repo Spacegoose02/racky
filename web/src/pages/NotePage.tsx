@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLive } from "../live";
 import { RaccboardCards } from "../components/RaccboardCards";
 import { ShareLinks } from "../components/ShareLinks";
 import { LockButton, UnlockCard, useKeysVersion } from "../components/Unlock";
@@ -29,7 +30,7 @@ type SaveState = "saved" | "dirty" | "saving" | "error";
 export function NotePage() {
   const { id = "" } = useParams();
   const nav = useNavigate();
-  const { notebooks, toast, refresh } = useStore();
+  const { notebooks, toast, refresh, me } = useStore();
   const [note, setNote] = useState<Note | null>(null);
   const [content, setContent] = useState("");
   const [title, setTitle] = useState("");
@@ -44,6 +45,12 @@ export function NotePage() {
   const ref = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<Note | null>(null);
   noteRef.current = note;
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const loadedRef = useRef("");
+  const pendingSel = useRef<[number, number] | null>(null);
 
   const nb = note ? notebooks.find((n) => n.id === note.notebookId) : undefined;
   const fromTemplate = useFromTemplate();
@@ -51,11 +58,34 @@ export function NotePage() {
   // Notes shared directly with you come with their own access; otherwise the notebook decides.
   const readOnly = note?.access ? !canWrite(note.access) : !nb || !canWrite(nb.role);
 
+  // Live editing: others' typing shows up as it happens, and nobody's words get lost (see live.ts).
+  const live = useLive({
+    noteId: note?.id ?? null,
+    enabled: !!note && !nb?.encryption && !isCipher(note.content ?? ""),
+    me: me?.displayName || me?.username || "Someone",
+    current: () => contentRef.current,
+    loaded: () => loadedRef.current,
+    onRemote: (text, map) => {
+      const el = ref.current;
+      if (el && document.activeElement === el) pendingSel.current = [map(el.selectionStart), map(el.selectionEnd)];
+      setContent(text);
+    },
+    onFallback: () => setState((s) => (s === "saved" && contentRef.current !== noteRef.current?.content ? "dirty" : s)),
+    idle: () => stateRef.current === "saved",
+  });
+  // Keep the cursor where it was when someone else's change lands.
+  useLayoutEffect(() => {
+    const sel = pendingSel.current, el = ref.current;
+    if (!sel || !el) return;
+    pendingSel.current = null;
+    el.setSelectionRange(sel[0], sel[1]);
+  }, [content]);
+
   // Unlocking an encrypted notebook reloads the note, now readable.
   const keys = useKeysVersion();
   useEffect(() => {
     setNote(null);
-    api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); setOpenComments(n.openComments ?? 0); }).catch((e) => setError(e.message));
+    api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); loadedRef.current = n.content ?? ""; setTitle(n.title); setState("saved"); setOpenComments(n.openComments ?? 0); }).catch((e) => setError(e.message));
   }, [id, keys]);
   useEffect(() => { if (focusComment) setPanel("comments"); }, [focusComment]);
   /** Open comments, quoting whatever is selected in the editor or the preview. */
@@ -86,7 +116,11 @@ export function NotePage() {
     setState("saving");
     try {
       const titleChanged = title !== n.title;
-      const r = await api.updateNote(n.id, { content, title: titleChanged ? title.trim() : undefined, baseVersion: n.version });
+      // While live, the text is saved by the server; only a new title goes this way.
+      if (live.live && !titleChanged) { setState((s) => (s === "saving" ? "saved" : s)); return; }
+      const r = await api.updateNote(n.id, live.live
+        ? { title: title.trim() }
+        : { content, title: titleChanged ? title.trim() : undefined, baseVersion: n.version });
       // PATCH answers with the plain note; keep what only GET adds (access, breadcrumbs).
       setNote({ ...r.note, access: n.access, ancestors: n.ancestors });
       // Untouched titles follow the first line, like the server does.
@@ -98,7 +132,7 @@ export function NotePage() {
       setState("error");
       toast((e as Error).message);
     }
-  }, [content, title, toast, refresh]);
+  }, [content, title, toast, refresh, live.live]);
 
   // Autosave 1.2 s after typing stops.
   useEffect(() => {
@@ -112,13 +146,13 @@ export function NotePage() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
     };
-    const onLeave = (e: BeforeUnloadEvent) => { if (state === "dirty" || state === "saving") e.preventDefault(); };
+    const onLeave = (e: BeforeUnloadEvent) => { if (state === "dirty" || state === "saving" || live.status === "reconnecting") e.preventDefault(); };
     window.addEventListener("keydown", onKey);
     window.addEventListener("beforeunload", onLeave);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", onLeave); };
-  }, [save, state]);
+  }, [save, state, live.status]);
 
-  const edit = (v: string) => { setContent(v); setState("dirty"); };
+  const edit = (v: string) => { setContent(v); if (!live.push(v)) setState("dirty"); };
   const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
   const wiki = useSuggest(ref, content, edit, { selfId: note?.id, slash: true, onAction: pick });
 
@@ -149,7 +183,15 @@ export function NotePage() {
         <div className="editor-bar">
           <button className="icon-btn" title="Back" onClick={() => (history.length > 1 ? nav(-1) : nav("/"))}><Icon name="back" /></button>
           {nb && <Link to={`/nb/${nb.slug}`} className="chip small">{nb.title}</Link>}
-          <span className={`save-state ${state}`}>{readOnly ? "Read only" : { saved: "Saved", dirty: "Editing…", saving: "Saving…", error: "Not saved" }[state]}</span>
+          <span className={`save-state ${state}`}>{readOnly ? "Read only" : live.status === "live" && state !== "error" ? "Live" : live.status === "reconnecting" ? "Reconnecting…" : { saved: "Saved", dirty: "Editing…", saving: "Saving…", error: "Not saved" }[state]}</span>
+          {live.people.length > 0 && (
+            <span className="live-people" title={live.people.map((p) => p.name + (p.typing ? " (typing)" : "")).join(", ") + " also here"}>
+              {live.people.slice(0, 4).map((p) => (
+                <span key={p.id} className={`live-dot ${p.typing ? "typing" : ""}`} style={{ background: p.color }}>{p.name.slice(0, 1).toUpperCase()}</span>
+              ))}
+              {live.people.length > 4 && <span className="muted small">+{live.people.length - 4}</span>}
+            </span>
+          )}
           <span className="grow" />
           {uploading > 0 && <span className="muted small">Uploading {uploading}…</span>}
           <div className="seg">
@@ -160,7 +202,7 @@ export function NotePage() {
           {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
           {!readOnly && !encrypted && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
           {!readOnly && !encrypted && note && (
-            <VoiceButton noteId={note.id} onInsert={(md) => { setContent((c) => appendBlock(c, md)); setState("dirty"); }} onError={toast} />
+            <VoiceButton noteId={note.id} onInsert={(md) => edit(appendBlock(contentRef.current, md))} onError={toast} />
           )}
           {encrypted && <LockButton notebookId={nb!.id} />}
           <ExportMenu note={note} title={title} content={content} />

@@ -61,6 +61,19 @@ and Figma. Printed and exported notes show the link instead.
 | `:smile` | Emoji |
 | Ctrl+K | Command palette |
 
+## Editing together
+
+When someone else opens a page you're writing, their initial shows up next to **Live** at the top, and you see
+each other's typing as it happens. Two people can type in the same page at once and both keep their words. The page
+saves itself a moment after typing stops, as one history entry marked "live". Changes made through the API, MCP or
+the apps show up in open pages too. People who can only read a page see it change as others write.
+
+If the connection drops, keep typing: Racky shows **Reconnecting…** and sends your words when it's back. After 15
+seconds without a connection it saves the normal way and tries live editing again later. Encrypted notebooks don't do
+live editing, because the server can't read them.
+
+Behind Nginx Proxy Manager, turn on **Websockets Support** for the Racky host.
+
 ## Properties and database views
 
 Put properties at the very top of a page, between two `---` lines:

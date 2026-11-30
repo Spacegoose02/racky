@@ -219,6 +219,7 @@ const net = {
   transcribe: (attachmentId: string) => request<{ text: string }>("POST", `/attachments/${attachmentId}/transcribe`).then((r) => r.text),
   transcription: () => request<TranscriptionSettings>("GET", "/admin/transcription"),
   saveTranscription: (b: { url?: string; key?: string | null; model?: string; language?: string }) => request<TranscriptionSettings>("PUT", "/admin/transcription", b),
+  liveTicket: (noteId: string) => request<{ ticket: string; path: string; canWrite: boolean; editors: string[] }>("POST", `/notes/${noteId}/live`),
   askStatus: () => request<{ enabled: boolean; provider: string; model: string }>("GET", "/ask"),
   aiSettings: () => request<AiSettings>("GET", "/admin/ai"),
   saveAi: (b: Partial<Omit<AiSettings, "hasKey" | "enabled">> & { key?: string | null }) => request<AiSettings>("PUT", "/admin/ai", b),
