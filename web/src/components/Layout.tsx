@@ -7,7 +7,7 @@ import { CommandPalette } from "./CommandPalette";
 import { PageTree } from "./PageTree";
 import { useSavedSearches } from "./SavedSearches";
 import { useUnread } from "../pages/InboxPage";
-import { syncOfflineNow } from "../api";
+import { syncOfflineNow, canWrite } from "../api";
 import type { OfflineStatus } from "../offline";
 
 /** Builds a nested tag tree from flat tags like "work/racky". */
@@ -128,7 +128,7 @@ export function Layout() {
             <div key={n.id}>
               <NavLink to={`/nb/${n.slug}`} className="side-link">
                 <Icon name="users" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
-                {n.role === "viewer" && <span className="muted small">view</span>}
+                {!canWrite(n.role) && <span className="muted small">{n.role === "commenter" ? "comment" : "view"}</span>}
               </NavLink>
               {openNbId === n.id && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
             </div>

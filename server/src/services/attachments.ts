@@ -111,9 +111,11 @@ function raw(ctx: Ctx, id: string) {
 }
 
 /** actor null = anonymous (public notes only). */
-export function requireAttachment(ctx: Ctx, actor: Actor | null, id: string, need: "read" | "write") {
+/** `linkChecked`: the caller already confirmed a share link covers the attachment's note. */
+export function requireAttachment(ctx: Ctx, actor: Actor | null, id: string, need: "read" | "write", linkChecked = false) {
   const a = raw(ctx, id);
   if (!a) throw notFound("attachment");
+  if (linkChecked && need === "read" && a.note_id) return { a, file: path.join(ctx.config.attachmentsDir, a.storage_path) };
   if (a.note_id) {
     try {
       requireNote(ctx, actor, a.note_id, need);

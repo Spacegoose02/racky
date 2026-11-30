@@ -9,8 +9,10 @@ import { useSuggest } from "./useSuggest";
  * The comments side panel: threads (one level of replies), resolve, @mentions with suggestions.
  * `quote` is the text that was selected when the panel was opened, offered as the new comment's quote.
  */
-export function CommentsPanel({ noteId, notebookId, quote: initialQuote, focus, onCount }: {
+export function CommentsPanel({ noteId, notebookId, quote: initialQuote, focus, onCount, canPost = true }: {
   noteId: string; notebookId: string; quote?: string; focus?: string | null; onCount?: (open: number) => void;
+  /** False for people who can only view: they read the discussion but can't add to it. */
+  canPost?: boolean;
 }) {
   const { toast } = useStore();
   const [list, setList] = useState<Comment[] | null>(null);
@@ -60,7 +62,7 @@ export function CommentsPanel({ noteId, notebookId, quote: initialQuote, focus, 
       <CommentItem c={c} notebookId={notebookId} focus={focus} onEdit={edit} onDelete={remove}
         onResolve={c.resolvedAt ? () => resolve(c, false) : () => resolve(c, true)} />
       {replies(c.id).map((r) => <CommentItem key={r.id} c={r} notebookId={notebookId} focus={focus} onEdit={edit} onDelete={remove} reply />)}
-      <CommentBox placeholder="Reply…" small onSubmit={(b) => add(b, c.id)} />
+      {canPost && <CommentBox placeholder="Reply…" small onSubmit={(b) => add(b, c.id)} />}
     </div>
   );
 
@@ -73,7 +75,11 @@ export function CommentsPanel({ noteId, notebookId, quote: initialQuote, focus, 
           <button className="icon-btn" title="Don't quote" onClick={() => setQuote("")}><Icon name="x" size={14} /></button>
         </div>
       )}
-      <CommentBox placeholder={quote ? "Comment on this part…" : "Add a comment… @name to notify someone"} onSubmit={(b) => add(b)} />
+      {canPost ? (
+        <CommentBox placeholder={quote ? "Comment on this part…" : "Add a comment… @name to notify someone"} onSubmit={(b) => add(b)} />
+      ) : (
+        <p className="muted small">You can view this note but not comment on it.</p>
+      )}
       {list === null && <p className="muted small">Loading…</p>}
       {list && !threads.length && <p className="muted small">No comments yet. Select text in the note first to comment on that part.</p>}
       {open.map(thread)}

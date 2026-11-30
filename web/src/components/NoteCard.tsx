@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, timeAgo, type Note } from "../api";
+import { api, timeAgo, canWrite, type Note } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "./Markdown";
 import { Icon } from "./Icon";
@@ -26,7 +26,7 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
   const [full, setFull] = useState<string | null>(initial.content ?? null);
   const [expanded, setExpanded] = useState(false);
   const nb = notebooks.find((n) => n.id === note.notebookId);
-  const canWrite = nb && nb.role !== "viewer";
+  const writable = !!nb && canWrite(nb.role);
 
   const excerpt = full ?? note.excerpt ?? "";
   const truncated = full === null && (note.excerpt?.length ?? 0) >= 280;
@@ -79,7 +79,7 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
         <span className="muted"><VisibilityIcon note={note} nbVisibility={nb?.visibility} /></span>
         {note.pinned && <span className="pin-badge" title="Pinned"><Icon name="pin" size={14} /></span>}
         <span className="grow" />
-        {canWrite && (
+        {writable && (
           <div className="card-actions">
             <button className="icon-btn" title={note.pinned ? "Unpin" : "Pin"} onClick={() => update({ pinned: !note.pinned })}><Icon name="pin" size={16} /></button>
             <button className="icon-btn" title="Edit" onClick={() => nav(`/n/${note.id}`)}><Icon name="edit" size={16} /></button>
@@ -93,10 +93,10 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
           <p>{snippetParts(note.snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
         </div>
       ) : (
-        <div onDoubleClick={() => canWrite && nav(`/n/${note.id}`)}>
+        <div onDoubleClick={() => writable && nav(`/n/${note.id}`)}>
           <Markdown
             notebookId={note.notebookId}
-            onToggleTask={canWrite ? async (next) => {
+            onToggleTask={writable ? async (next) => {
               // Tasks are toggled against the full text, never the excerpt.
               if (full === null) { const c = await loadFull(); if (c !== excerpt) { toast("Open the note to tick tasks"); return; } }
               update({ content: next });

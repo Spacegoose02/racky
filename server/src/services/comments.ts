@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Actor, Ctx, User } from "./context.js";
 import { requireNote } from "./notes.js";
+import { canComment } from "./notebooks.js";
 import { forbidden, newId, notFound, now } from "../util.js";
 
 /**
@@ -60,6 +61,7 @@ function getRow(ctx: Ctx, id: string) {
 export function addComment(ctx: Ctx, actor: Actor, noteId: string, input: z.infer<typeof CommentInput>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const { note, role } = requireNote(ctx, actor, noteId, "read");
+  if (!canComment(role)) throw forbidden("you can read this note but not comment on it");
   let parentId: string | null = null;
   if (input.parentId) {
     const parent = getRow(ctx, input.parentId);

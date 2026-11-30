@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RaccboardCards } from "../components/RaccboardCards";
+import { ShareLinks } from "../components/ShareLinks";
 import { People } from "../components/People";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { slugify } from "../util";
-import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type GraphData, type Member, type Note, type NoteLinks, type Revision } from "../api";
+import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type GraphData, type Member, type Note, type NoteLinks, type Revision, canWrite, canComment } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
@@ -43,9 +44,9 @@ export function NotePage() {
 
   const nb = note ? notebooks.find((n) => n.id === note.notebookId) : undefined;
   const fromTemplate = useFromTemplate();
-  const useNb = nb && nb.role !== "viewer" ? nb : notebooks.find((n) => n.role === "owner");
+  const useNb = nb && canWrite(nb.role) ? nb : notebooks.find((n) => n.role === "owner");
   // Notes shared directly with you come with their own access; otherwise the notebook decides.
-  const readOnly = note?.access ? note.access === "viewer" : !nb || nb.role === "viewer";
+  const readOnly = note?.access ? !canWrite(note.access) : !nb || !canWrite(nb.role);
 
   useEffect(() => {
     setNote(null);
@@ -205,7 +206,7 @@ export function NotePage() {
         </article>
       </div>
       {panel === "details" && <DetailsPanel note={note} readOnly={readOnly} onPatch={patch} onDeleted={() => nav(nb ? `/nb/${nb.slug}` : "/")} />}
-      {panel === "comments" && <CommentsPanel noteId={note.id} notebookId={note.notebookId} quote={quote} focus={focusComment} onCount={setOpenComments} />}
+      {panel === "comments" && <CommentsPanel noteId={note.id} notebookId={note.notebookId} quote={quote} focus={focusComment} onCount={setOpenComments} canPost={canComment(note.access ?? nb?.role)} />}
       {panel === "history" && (
         <HistoryPanel
           note={note}
@@ -231,7 +232,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
       <h3>Details</h3>
       <label>Notebook
         <select disabled={readOnly || !nb} value={note.notebookId} onChange={(e) => onPatch({ notebookId: e.target.value })}>
-          {notebooks.filter((n) => n.role !== "viewer" || n.id === note.notebookId).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+          {notebooks.filter((n) => canWrite(n.role) || n.id === note.notebookId).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
         </select>
       </label>
       <label>Type
@@ -454,7 +455,7 @@ function NoteSharing({ note }: { note: Note }) {
   const { me, notebooks } = useStore();
   const [shares, setShares] = useState<Member[]>([]);
   const nb = notebooks.find((n) => n.id === note.notebookId);
-  const canManage = nb?.role === "owner" || (note.authorId === me?.id && !!nb && nb.role !== "viewer");
+  const canManage = nb?.role === "owner" || (note.authorId === me?.id && !!nb && canWrite(nb.role));
   useEffect(() => { api.noteShares(note.id).then(setShares).catch(() => {}); }, [note.id]);
   if (!canManage && !shares.length) return null;
   return (
@@ -467,6 +468,12 @@ function NoteSharing({ note }: { note: Note }) {
         onSet={async (id, role) => setShares(await api.setNoteShare(note.id, id, role))}
         onRemove={async (id) => { await api.removeNoteShare(note.id, id); setShares((s) => s.filter((x) => x.id !== id)); }}
       />
+      {canManage && (
+        <>
+          <h3>Share links</h3>
+          <ShareLinks noteId={note.id} />
+        </>
+      )}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { audit } from "./services/audit.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
@@ -45,6 +46,18 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
   const src = "mcp" as const;
+  // Every tool that changes something is written to the audit log as mcp.<tool>.
+  const register = server.registerTool.bind(server) as (...a: any[]) => any;
+  (server as any).registerTool = (name: string, cfg: { annotations?: { readOnlyHint?: boolean } }, handler: (...a: any[]) => any) =>
+    register(name, cfg, async (...args: any[]) => {
+      const r = await handler(...args);
+      if (!cfg.annotations?.readOnlyHint && !r?.isError) {
+        const input = (args[0] ?? {}) as Record<string, unknown>;
+        const id = [input.id, input.noteId, input.note].find((x) => typeof x === "string") as string | undefined;
+        audit(ctx, actor, { action: `mcp.${name}`, targetType: id ? "note" : null, targetId: id ?? null, notebookRef: typeof input.notebook === "string" ? input.notebook : null, summary: typeof input.title === "string" ? input.title : null });
+      }
+      return r;
+    });
 
   server.registerTool(
     "list_notebooks",

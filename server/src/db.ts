@@ -354,6 +354,44 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX notebook_views_nb ON notebook_views(notebook_id);
   `,
+  // 14: trust: an audit log, view-only links that can expire, and a "commenter" role.
+  // People who were viewers could comment until now, so they become commenters; "viewer" is now read-only.
+  `
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    actor_id TEXT,
+    actor_name TEXT,
+    via TEXT,
+    action TEXT NOT NULL,
+    target_type TEXT,
+    target_id TEXT,
+    notebook_id TEXT,
+    summary TEXT,
+    ip TEXT,
+    count INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX audit_at ON audit_log(at);
+  CREATE INDEX audit_nb ON audit_log(notebook_id, at);
+  CREATE INDEX audit_actor ON audit_log(actor_id, at);
+  CREATE TABLE share_links (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    notebook_id TEXT REFERENCES notebooks(id) ON DELETE CASCADE,
+    note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+    label TEXT,
+    created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    revoked_at TEXT,
+    last_used_at TEXT,
+    uses INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX share_links_nb ON share_links(notebook_id);
+  CREATE INDEX share_links_note ON share_links(note_id);
+  UPDATE notebook_members SET role = 'commenter' WHERE role = 'viewer';
+  UPDATE note_shares SET role = 'commenter' WHERE role = 'viewer';
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

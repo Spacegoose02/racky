@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type Database, type DbRow, type DbView } from "../api";
+import { api, type Database, type DbRow, type DbView, canWrite } from "../api";
 import { asList, asText, frontMatterFor, matchesFilter, type PropDef, type PropType, type PropValue } from "../props";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
@@ -23,7 +23,7 @@ export function DatabaseView({ notebookId, view, onViewChange, onViewDeleted }: 
   const { toast } = useStore();
   const [db, setDb] = useState<Database | null>(null);
   const [editProps, setEditProps] = useState(false);
-  const canEdit = db ? db.role !== "viewer" : false;
+  const canEdit = db ? canWrite(db.role) : false;
 
   const load = () => api.database(notebookId).then(setDb).catch((e) => toast((e as Error).message));
   useEffect(() => { load(); }, [notebookId]);

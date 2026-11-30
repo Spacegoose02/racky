@@ -40,7 +40,7 @@ function Media({ src, alt, eager }: { src?: string; alt?: string; eager?: boolea
 
 function FileLink({ href, children, ...rest }: ComponentProps<"a">) {
   if (href?.startsWith("/api/attachments/")) {
-    return <a {...rest} href={fileUrl(href) + "?download"} className="md-file">{children}</a>;
+    return <a {...rest} href={fileUrl(href + "?download")} className="md-file">{children}</a>;
   }
   if (href?.startsWith("/") && !href.startsWith("//")) return <Link to={href} className={rest.className}>{children}</Link>;
   const external = href && /^https?:/.test(href);

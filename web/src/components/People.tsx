@@ -6,7 +6,7 @@ import { Icon } from "./Icon";
 const name = (p: Person) => p.displayName ? `${p.displayName} (${p.username})` : p.username;
 
 /**
- * Who has access, with viewer/editor roles. `canManage` shows the controls to add, change and remove;
+ * Who has access, with viewer/commenter/editor roles. `canManage` shows the controls to add, change and remove;
  * anyone can remove themselves (leave).
  */
 export function People({
@@ -43,10 +43,11 @@ export function People({
             {canManage ? (
               <select value={m.role} disabled={busy} onChange={(e) => run(() => onSet(m.id, e.target.value as ShareRole))}>
                 <option value="viewer">Can view</option>
+                <option value="commenter">Can comment</option>
                 <option value="editor">Can edit</option>
               </select>
             ) : (
-              <span className="muted small">{m.role === "editor" ? "Can edit" : "Can view"}</span>
+              <span className="muted small">{m.role === "editor" ? "Can edit" : m.role === "commenter" ? "Can comment" : "Can view"}</span>
             )}
             {(canManage || m.id === me?.id) && (
               <button className="icon-btn" disabled={busy} title={m.id === me?.id ? "Leave" : "Remove"} onClick={() => run(() => onRemove(m.id))}>
@@ -65,6 +66,7 @@ export function People({
             </select>
             <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
               <option value="editor">Can edit</option>
+              <option value="commenter">Can comment</option>
               <option value="viewer">Can view</option>
             </select>
             <button className="btn small primary" disabled={!pick || busy} onClick={() => run(async () => { await onSet(pick, role); setPick(""); })}>Share</button>

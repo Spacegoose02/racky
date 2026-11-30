@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, timeAgo, type KnowledgeBase, type LinkTarget } from "../api";
+import { api, timeAgo, type KnowledgeBase, type LinkTarget, canWrite } from "../api";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 
@@ -110,7 +110,7 @@ export function GoPage() {
   const from = params.get("from") ?? undefined;
   const heading = params.get("h");
   const [missing, setMissing] = useState(false);
-  const writable = notebooks.filter((n) => n.role !== "viewer");
+  const writable = notebooks.filter((n) => canWrite(n.role));
   const [nb, setNb] = useState("");
 
   useEffect(() => {

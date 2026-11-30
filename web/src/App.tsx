@@ -12,6 +12,7 @@ import { GoPage, KnowledgePage } from "./pages/KnowledgePage";
 import { DailyPage } from "./pages/DailyPage";
 import { InboxPage } from "./pages/InboxPage";
 import { GraphPage } from "./pages/GraphPage";
+import { SharePage } from "./pages/SharePage";
 
 const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
@@ -28,6 +29,15 @@ function Routed() {
         <Route path="/v/:label" element={<PublicPage />} />
         <Route path="/v/:label/:note" element={<PublicPage />} />
         <Route path="/:note" element={<PublicPage />} />
+      </Routes>
+    );
+  }
+  // Share links work without signing in, and look the same whether you're signed in or not.
+  if (loc.pathname.startsWith("/s/")) {
+    return (
+      <Routes>
+        <Route path="/s/:token" element={<SharePage />} />
+        <Route path="/s/:token/:note" element={<SharePage />} />
       </Routes>
     );
   }

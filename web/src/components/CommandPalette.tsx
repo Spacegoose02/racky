@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type Note, type Template } from "../api";
+import { api, type Note, type Template, canWrite } from "../api";
 import { localDate, localTime, shiftDate } from "../query";
 import { useSavedSearches } from "./SavedSearches";
 import { useStore } from "../store";
@@ -70,7 +70,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       ...saved.map((x) => ({ id: `saved-${x.id}`, label: x.name, hint: "Saved search", icon: "filter", keywords: `search filter ${x.query}`, run: go(`/search?q=${encodeURIComponent(x.query)}`) })),
       ...templates.map((tp) => ({ id: `tpl-${tp.id}`, label: `New from template: ${tp.title}`, icon: "template", keywords: "template create new", run: async () => {
         // Into the template's own notebook if you can write there, otherwise your first notebook.
-        const own = notebooks.find((n) => n.id === tp.notebookId && n.role !== "viewer");
+        const own = notebooks.find((n) => n.id === tp.notebookId && canWrite(n.role));
         const target = own ?? writable;
         if (!target) return;
         try {

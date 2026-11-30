@@ -40,14 +40,39 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 ## Sharing
 | GET | `/notebooks/:id/members` | `{ owner, members: [{ id, username, displayName, role }] }` |
 |---|---|---|
-| PUT | `/notebooks/:id/members/:userId` | `{ role: "viewer" \| "editor" }` (owner only) |
+| PUT | `/notebooks/:id/members/:userId` | `{ role: "viewer" \| "commenter" \| "editor" }` (owner only). Viewers read; commenters read and comment; editors write |
 | DELETE | `/notebooks/:id/members/:userId` | owner removes, or a member leaves |
 | GET | `/notes/:id/shares` | people this one note is shared with |
 | PUT | `/notes/:id/shares/:userId` | `{ role }` (notebook owner or the note's author) |
 | DELETE | `/notes/:id/shares/:userId` | remove (or remove yourself) |
 | GET | `/notes?shared=1` | notes shared with you directly |
 
-`GET /notes/:id` includes `access` (`owner`, `editor` or `viewer`).
+`GET /notes/:id` includes `access` (`owner`, `editor`, `commenter` or `viewer`).
+
+### Share links (read-only, no account)
+| GET | `/notes/:id/share-links`, `/notebooks/:id/share-links` | links you manage (the token is never shown again) |
+|---|---|---|
+| POST | `/share-links` | `{ noteId \| notebookId, label?, expiresInDays? }` -> the link plus `token`. Note: owner or author; notebook: owner |
+| DELETE | `/share-links/:id` | revoke |
+| GET | `/s/:token` | open (no sign-in): `{ kind: "note", note }` or `{ kind: "notebook", notebook, notes }` (private notes left out). 410 once expired |
+| GET | `/s/:token/:noteSlug` | one page of a shared notebook |
+| GET | `/attachments/:id?s=<token>` | a file inside a note the link covers |
+
+The web app shows links at `/s/<token>`.
+
+### Audit log
+| GET | `/notebooks/:id/activity?before=` | owner: changes in this notebook, newest first, 100 per page |
+|---|---|---|
+| GET | `/admin/audit?before=&actor=&action=` | admin: everything, including sign-ins (with IP). `action` is a prefix, e.g. `signin` or `mcp` |
+
+Every successful change through the API and MCP is logged (`note.update`, `notebook.member.set`, `mcp.create_note`, ...).
+Saves to the same note by the same person within 10 minutes are one entry with a `count`.
+
+### Backups
+| GET | `/admin/backups` | snapshots in `/data/backups`, newest first |
+|---|---|---|
+| POST | `/admin/backup` | snapshot now |
+| POST | `/admin/backups/:name/restore` | put a snapshot back in place (no restart). The current database is saved first as `racky-<time>-before-restore.db`, so a restore can be undone |
 The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: everything you can read now.
 
 ## Account
@@ -131,7 +156,7 @@ their types and its saved views.
 | PATCH | `/notes/:id/props` | `{ set: { key: value \| [values] \| null }, baseVersion? }` rewrites the front matter (null removes a key) as a normal edit -> `{ note, props, conflict }` |
 
 ## Comments, mentions and the inbox
-Anyone who can read a note can comment on it (viewers too, not read-only tokens). Replies are one level deep
+Owners, editors and commenters can comment (not viewers, and not read-only tokens). Replies are one level deep
 (replying to a reply joins its thread). You edit your own comments; the note's owner and editors can delete any
 and resolve threads (the thread's author can resolve it too). A reply reopens a resolved thread.
 `@username` in a comment, or newly written into a note, notifies that person if they can read the note.

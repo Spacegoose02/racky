@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { api, auth, serverOrigin, signOutDevice, timeAgo, type Prefs, type Template, type Token } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { api, auth, formatBytes, serverOrigin, signOutDevice, timeAgo, type Backup, type Prefs, type Template, type Token, canWrite } from "../api";
+import { ActivityList } from "../components/ShareLinks";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
@@ -50,6 +51,8 @@ export function SettingsPage() {
       <OneNoteImport />
       {me?.isAdmin && <ServerSettings />}
       {me?.isAdmin && <FileIndex />}
+      {me?.isAdmin && <Backups />}
+      {me?.isAdmin && <AuditLog />}
 
       <section className="card pad">
         <h2><Icon name="key" /> API tokens</h2>
@@ -144,6 +147,78 @@ function FileIndex() {
   );
 }
 
+/** Database snapshots: make one now, or put one back (the current state is saved first). */
+function Backups() {
+  const { toast, refresh } = useStore();
+  const [list, setList] = useState<Backup[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () => api.backups().then(setList).catch(() => setList([]));
+  useEffect(() => { void load(); }, []);
+  const now = async () => {
+    setBusy(true);
+    try { await api.backupNow(); toast("Backup made"); await load(); } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  const restore = async (b: Backup) => {
+    if (!confirm(`Put back the backup from ${new Date(b.createdAt).toLocaleString()}?\n\nEvery note, notebook and setting returns to how it was then. ` +
+      `Changes made since are kept in a safety copy you can restore to undo this. Files added since stay on disk. People may need to sign in again.`)) return;
+    setBusy(true);
+    try {
+      const r = await api.restoreBackup(b.name);
+      toast(`Restored. Safety copy: ${r.safetyCopy}`);
+      await load();
+      await refresh();
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  if (!list) return null;
+  return (
+    <section className="card pad">
+      <h2><Icon name="restore" /> Backups</h2>
+      <p className="muted small">Racky snapshots its database every day (RACKY_BACKUP_INTERVAL_HOURS) and keeps the last {""}
+        RACKY_BACKUP_KEEP (14). Attachments are files in the data folder; back that folder up too.</p>
+      <div className="row"><button className="btn" disabled={busy} onClick={now}>Back up now</button></div>
+      <div className="backup-list">
+        {list.slice(0, 20).map((b) => (
+          <div key={b.name} className="row small">
+            <span>{new Date(b.createdAt).toLocaleString()}</span>
+            <span className="muted">{formatBytes(b.size)}{b.beforeRestore ? " · safety copy from a restore" : ""}</span>
+            <span className="grow" />
+            <button className="btn small" disabled={busy} onClick={() => restore(b)}>Restore</button>
+          </div>
+        ))}
+        {!list.length && <p className="muted small">No backups yet.</p>}
+      </div>
+    </section>
+  );
+}
+
+/** The server's audit log: changes, sign-ins and failed sign-ins. */
+function AuditLog() {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const load = useCallback((before?: number) => api.auditLog({ before, action: filter || undefined }), [filter]);
+  return (
+    <section className="card pad">
+      <h2><Icon name="history" /> Audit log</h2>
+      <p className="muted small">Every change through the app, the API, the apps' sync and AI agents, plus sign-ins. Kept for RACKY_AUDIT_DAYS (365).</p>
+      {!open ? <button className="btn" onClick={() => setOpen(true)}>Show</button> : (
+        <>
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="">Everything</option>
+            <option value="signin">Sign-ins</option>
+            <option value="signin.failed">Failed sign-ins</option>
+            <option value="note">Notes</option>
+            <option value="notebook">Notebooks and sharing</option>
+            <option value="share-link">Share links</option>
+            <option value="mcp">AI agents</option>
+            <option value="admin">Admin</option>
+          </select>
+          <ActivityList load={load} />
+        </>
+      )}
+    </section>
+  );
+}
+
 /** Which notebook holds daily notes, and which template they start from. */
 function DailySettings() {
   const { notebooks, toast } = useStore();
@@ -157,7 +232,7 @@ function DailySettings() {
     try { setPrefs(await api.savePrefs(p)); toast("Saved"); } catch (e) { toast((e as Error).message); }
   };
   if (!prefs) return null;
-  const writable = notebooks.filter((n) => n.role !== "viewer");
+  const writable = notebooks.filter((n) => canWrite(n.role));
   return (
     <section className="card pad">
       <h2><Icon name="calendar" /> Daily notes</h2>

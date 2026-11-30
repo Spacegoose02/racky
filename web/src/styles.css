@@ -659,3 +659,19 @@ label.stack { display: grid; gap: 6px; }
   .db-cal-item { font-size: 0.7rem; padding: 1px 3px; }
 }
 .page.page-wide { max-width: 1400px; }
+
+/* Trust: share links, activity, backups */
+.share-links { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.share-links .row input, .share-links .row select { min-width: 0 !important; flex: 1; }
+.share-fresh { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px; border: 1px solid var(--accent); border-radius: 8px; }
+.share-fresh input { flex: 1 1 260px; min-width: 0 !important; font-family: ui-monospace, monospace; font-size: 0.82rem; }
+.share-link { align-items: center; gap: 8px; }
+.share-link.off { opacity: 0.55; }
+.activity { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 420px; overflow-y: auto; }
+.activity-row { display: grid; grid-template-columns: 90px 1fr; gap: 8px; }
+.activity-when { white-space: nowrap; }
+.backup-list { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.backup-list .row { align-items: center; gap: 10px; }
+.docs.docs-single { grid-template-columns: minmax(0, 1fr) 220px; }
+.docs.docs-single .docs-main { margin: 0 auto; }
+@media (max-width: 1100px) { .docs.docs-single { grid-template-columns: 1fr; } }

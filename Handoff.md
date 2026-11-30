@@ -97,7 +97,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `PUID` / `PGID` | 99 / 100 | Docker only: the entrypoint chowns `/data` and drops to this user |
 | `RACKY_MAX_UPLOAD_BYTES` | 1073741824 | |
 | `RACKY_BACKUP_INTERVAL_HOURS` | 24 | 0 disables |
-| `RACKY_BACKUP_KEEP` | 14 | snapshots kept in `/data/backups` |
+| `RACKY_BACKUP_KEEP` | 14 | snapshots kept in `/data/backups` (Settings > Backups can restore one in place) |
+| `RACKY_AUDIT_DAYS` | 365 | audit log entries older than this are dropped daily; 0 keeps everything |
 | `RACKY_PUBLIC_URL` | | e.g. `https://notes.sgiu.net` |
 | `RACKY_WEB_DIR` | `web/dist` if built (`/app/web` in Docker) | built web app to serve; SPA fallback for every non-API path |
 | `RACKY_DEV_USER` | | dev only, signs every anonymous request in as this user |
@@ -114,7 +115,9 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
 `attachment_text` + `attachment_fts` (words found in files), `notebook_sites` (doc-site look, custom `domain`),
 `site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
-`note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views).
+`note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views),
+`audit_log` (every change and sign-in), `share_links` (hashed tokens, optional expiry, revocable).
+Roles: owner, editor, commenter (read + comment), viewer (read only). Migration 14 turned old viewers into commenters.
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -246,8 +249,11 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
 6. **Database views** (done: `services/database.ts`; properties are front matter, indexed into `note_props` on every
    save and once at startup for old notes; `DatabaseView.tsx` has table, board and calendar, tabs above a notebook;
    search `key=value`). Offline search in the apps (`web/src/query.ts`) doesn't do `key=value` yet.
-7. **Trust and safety**: audit log; comment-only access and expiring share links; one-click restore from backup;
-   end-to-end encrypted private notebooks (these can't be searched on the server or read by agents).
+7. **Trust and safety**: audit log (done: `services/audit.ts`, an `api` middleware names actions from routes, MCP tools
+   wrapped in `mcp.ts`; notebook Activity and Settings > Audit log); comment-only access (done: `commenter` role) and
+   expiring share links (done: `services/shareLinks.ts`, `/s/<token>`); one-click restore (done: `restoreBackup` in
+   `backup.ts` swaps `ctx.db` in place); end-to-end encrypted private notebooks (next; these can't be searched on the
+   server or read by agents).
 8. **Capture**: web clipper browser extension; email-to-note; Telegram and Discord capture; voice notes with transcription.
 9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
 10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.

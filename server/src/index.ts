@@ -31,7 +31,7 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
 
 const shutdown = () => {
   server.close();
-  db.close();
+  ctx.db.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

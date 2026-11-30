@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, timeAgo, type Source } from "../api";
+import { api, timeAgo, type Source, canWrite } from "../api";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
@@ -22,7 +22,7 @@ function RepoSources() {
   const [ref, setRef] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const writable = notebooks.filter((n) => n.role !== "viewer");
+  const writable = notebooks.filter((n) => canWrite(n.role));
 
   useEffect(() => { api.sources().then(setSources).catch(() => {}); }, []);
   useEffect(() => { if (!notebookId && writable[0]) setNotebookId(writable[0].id); }, [writable.length]);

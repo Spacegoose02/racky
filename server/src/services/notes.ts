@@ -107,7 +107,7 @@ export function requireNote(ctx: Ctx, actor: Actor | null, id: string, need: "re
     const shared = noteShareRole(ctx, actor.user.id, note.id);
     if (!shared || nbRow.deleted_at) throw notFound("note");
     if (need === "write" && actor.scope === "read") throw forbiddenErr("token is read-only");
-    if (need === "write" && shared === "viewer") throw forbiddenErr("read-only access to this note");
+    if (need === "write" && shared !== "editor") throw forbiddenErr("read-only access to this note");
     return { note, nb: nbRow, role: shared };
   }
   const { nb, role } = requireNotebook(ctx, actor, note.notebook_id, need);

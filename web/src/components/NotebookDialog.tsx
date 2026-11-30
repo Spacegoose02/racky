@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
 import { Icon } from "./Icon";
 import { People } from "./People";
 import { SiteSettings } from "./SiteSettings";
+import { ActivityList, ShareLinks } from "./ShareLinks";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -100,6 +101,13 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
             />
           </div>
         )}
+        {notebook && isOwner && (
+          <details className="transfer">
+            <summary><b className="small">Share links</b> <span className="muted small">read-only links for people without an account</span></summary>
+            <ShareLinks notebookId={notebook.id} />
+          </details>
+        )}
+        {notebook && isOwner && <NotebookActivity id={notebook.id} />}
         {notebook && notebook.visibility === "public" && visibility === "public" && <SiteSettings notebook={notebook} />}
         {notebook && (
           <div className="transfer">
@@ -119,5 +127,17 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
         </div>
       </div>
     </div>
+  );
+}
+
+/** Who changed what in this notebook (owner only). Loads when opened. */
+function NotebookActivity({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const load = useCallback((before?: number) => api.activity(id, before), [id]);
+  return (
+    <details className="transfer" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary><b className="small">Activity</b> <span className="muted small">who changed what, and when</span></summary>
+      {open && <ActivityList load={load} />}
+    </details>
   );
 }

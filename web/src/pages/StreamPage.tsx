@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { api, type DbView, type Note } from "../api";
+import { api, type DbView, type Note, canWrite } from "../api";
 import { DatabaseView, ViewTabs } from "../components/DatabaseView";
 import { useStore } from "../store";
 import { Composer } from "../components/Composer";
@@ -83,14 +83,14 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         {nb && nb.role === "owner" && (
           <button className="icon-btn" title="Notebook settings" onClick={() => setEditNb(true)}><Icon name="gear" /></button>
         )}
-        {nb && nb.role !== "viewer" && <TemplateButton notebookId={nb.id} />}
+        {nb && canWrite(nb.role) && <TemplateButton notebookId={nb.id} />}
         {nb?.visibility === "public" && (
           <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer"><Icon name="globe" size={13} /> Public page</a>
         )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
-      {nb && !tag && (views.length > 0 || nb.role !== "viewer") && (
-        <ViewTabs notebookId={nb.id} views={views} active={activeView?.id ?? null} canEdit={nb.role !== "viewer"} onPick={pickView}
+      {nb && !tag && (views.length > 0 || canWrite(nb.role)) && (
+        <ViewTabs notebookId={nb.id} views={views} active={activeView?.id ?? null} canEdit={canWrite(nb.role)} onPick={pickView}
           onCreated={(v) => { setViews((vs) => (vs.some((x) => x.id === v.id) ? vs.map((x) => (x.id === v.id ? v : x)) : [...vs, v])); pickView(v.id); }} />
       )}
       {nb && activeView ? (
@@ -99,7 +99,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
           onViewDeleted={() => { setViews((vs) => vs.filter((x) => x.id !== activeView.id)); pickView(null); }} />
       ) : (<>
       {nb && !tag && <PageTree notebookId={nb.id} title="Pages" />}
-      {!trash && !pinned && !shared && (nb?.role !== "viewer") && (
+      {!trash && !pinned && !shared && (canWrite(nb?.role)) && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}
       {pinnedNotes.map((n) => <NoteCard key={n.id} note={n} onChange={onChange(n.id)} />)}

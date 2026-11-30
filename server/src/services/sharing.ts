@@ -6,13 +6,13 @@ import { requireNotebook, type NotebookRow } from "./notebooks.js";
 
 /**
  * Sharing with other Racky users:
- *  - a notebook with members (viewer = read, editor = read and write); only the owner manages them
- *  - a single note with people (viewer or editor); the notebook owner or the note's author manages them
+ *  - a notebook with members (viewer = read, commenter = read and comment, editor = read and write); only the owner manages them
+ *  - a single note with people (viewer, commenter or editor); the notebook owner or the note's author manages them
  * Shared things count as changed (seq bump) so the people's apps pick them up on the next sync.
  */
 
-export const ShareInput = z.object({ role: z.enum(["viewer", "editor"]) });
-type Role = "viewer" | "editor";
+export const ShareInput = z.object({ role: z.enum(["viewer", "commenter", "editor"]) });
+type Role = "viewer" | "commenter" | "editor";
 
 const person = (u: Pick<User, "id" | "username" | "display_name">) => ({ id: u.id, username: u.username, displayName: u.display_name });
 
@@ -80,7 +80,7 @@ export function removeNotebookMember(ctx: Ctx, actor: Actor, notebookId: string,
 interface NoteBits { id: string; notebook_id: string; author_id: string; deleted_at: string | null }
 
 /** Who may manage a note's shares: the notebook owner or the note's author (with write access). */
-function manageableNote(ctx: Ctx, actor: Actor, noteId: string) {
+export function manageableNote(ctx: Ctx, actor: Actor, noteId: string) {
   const n = ctx.db.prepare("SELECT id, notebook_id, author_id, deleted_at FROM notes WHERE id = ?").get(noteId) as NoteBits | undefined;
   if (!n || n.deleted_at) throw notFound("note");
   const nb = ctx.db.prepare("SELECT * FROM notebooks WHERE id = ?").get(n.notebook_id) as NotebookRow;

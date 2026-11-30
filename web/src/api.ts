@@ -12,7 +12,7 @@ export interface User { id: string; username: string; email: string | null; disp
 export type Visibility = "private" | "shared" | "public";
 export interface Notebook {
   id: string; slug: string; title: string; description: string; visibility: Visibility;
-  ownerId: string; createdAt: string; updatedAt: string; role?: "owner" | "editor" | "viewer";
+  ownerId: string; createdAt: string; updatedAt: string; role?: Role;
 }
 export type NoteKind = "note" | "memo" | "guide";
 export interface Note {
@@ -21,7 +21,7 @@ export interface Note {
   version: number; authorId: string; updatedBy: string | null; createdAt: string; updatedAt: string; deletedAt: string | null;
   snippet?: string;
   /** From GET /notes/:id: your access to this note. */
-  access?: "owner" | "editor" | "viewer";
+  access?: Role;
   /** The page this one sits under, and its order among siblings. */
   parentId?: string | null; position?: number | null;
   /** From GET /notes/:id: the pages above it, top first. */
@@ -63,7 +63,11 @@ export interface OneNoteJob {
 }
 export interface OneNoteStatus { configured: boolean; connected: boolean; account: string | null; signingIn: boolean; job: OneNoteJob | null }
 export interface Person { id: string; username: string; displayName: string | null }
-export type ShareRole = "viewer" | "editor";
+export type ShareRole = "viewer" | "commenter" | "editor";
+export type Role = "owner" | "editor" | "commenter" | "viewer";
+/** Owners and editors change things; commenters and viewers only read (commenters can also comment). */
+export const canWrite = (r: Role | null | undefined) => r === "owner" || r === "editor";
+export const canComment = (r: Role | null | undefined) => r === "owner" || r === "editor" || r === "commenter";
 export interface Member extends Person { role: ShareRole }
 export interface Account {
   id: string; username: string; displayName: string | null; email: string | null; isAdmin: boolean; disabled: boolean;
@@ -110,6 +114,7 @@ export const apiUrl = (path: string) => auth.server + path;
 /** Attachment URLs in notes are server-relative; add the token for <img> when not using cookies. */
 export function fileUrl(url: string) {
   if (!url.startsWith("/api/")) return url;
+  if (shareToken && url.startsWith("/api/attachments/")) url += (url.includes("?") ? "&" : "?") + "s=" + encodeURIComponent(shareToken);
   return apiUrl(url);
 }
 
@@ -275,6 +280,19 @@ const net = {
     ),
   publicSearch: (nb: string, q: string, version?: string) =>
     request<{ results: { slug: string; title: string; snippet: string }[] }>("GET", `/public/${encodeURIComponent(nb)}/search${qs({ q, v: version })}`),
+  shareLinks: (t: { noteId?: string; notebookId?: string }) =>
+    request<{ links: ShareLink[] }>("GET", t.noteId ? `/notes/${t.noteId}/share-links` : `/notebooks/${t.notebookId}/share-links`).then((r) => r.links),
+  createShareLink: (b: { noteId?: string; notebookId?: string; label?: string; expiresInDays?: number | null }) =>
+    request<ShareLink & { token: string }>("POST", "/share-links", b),
+  revokeShareLink: (id: string) => request<ShareLink>("DELETE", `/share-links/${id}`),
+  openShare: (token: string) => request<SharedView>("GET", `/s/${encodeURIComponent(token)}`),
+  openShareNote: (token: string, ref: string) => request<{ note: Note }>("GET", `/s/${encodeURIComponent(token)}/${encodeURIComponent(ref)}`),
+  activity: (nb: string, before?: number) => request<{ entries: AuditEntry[]; nextBefore: number | null }>("GET", `/notebooks/${encodeURIComponent(nb)}/activity${qs({ before })}`),
+  auditLog: (f: { before?: number; actor?: string; action?: string } = {}) =>
+    request<{ entries: AuditEntry[]; nextBefore: number | null }>("GET", `/admin/audit${qs(f)}`),
+  backups: () => request<{ backups: Backup[] }>("GET", "/admin/backups").then((r) => r.backups),
+  backupNow: () => request<{ file: string }>("POST", "/admin/backup"),
+  restoreBackup: (name: string) => request<{ restored: string; safetyCopy: string }>("POST", `/admin/backups/${encodeURIComponent(name)}/restore`),
   database: (nb: string) => request<Database>("GET", `/notebooks/${encodeURIComponent(nb)}/database`),
   setProps: (nb: string, props: Omit<PropDef, "guessed">[]) => request<{ props: PropDef[] }>("PUT", `/notebooks/${encodeURIComponent(nb)}/props`, { props }),
   createView: (nb: string, v: { name: string; layout: DbView["layout"]; config?: DbView["config"] }) =>
@@ -418,4 +436,16 @@ export interface DbView {
   config: { groupBy?: string; dateKey?: string; columns?: string[]; sort?: { key: string; dir: "asc" | "desc" }; filter?: string };
 }
 export interface DbRow { id: string; slug: string; title: string; kind: NoteKind; pinned: boolean; parentId: string | null; createdAt: string; updatedAt: string; props: Record<string, PropValue> }
-export interface Database { notebookId: string; role: "owner" | "editor" | "viewer"; props: PropDef[]; views: DbView[]; rows: DbRow[] }
+export interface Database { notebookId: string; role: Role; props: PropDef[]; views: DbView[]; rows: DbRow[] }
+
+export interface ShareLink { id: string; noteId: string | null; notebookId: string | null; label: string | null; createdAt: string; expiresAt: string | null; revokedAt: string | null; lastUsedAt: string | null; uses: number; active: boolean }
+export type SharedView =
+  | { kind: "note"; link: { label: string | null; expiresAt: string | null }; notebook: { title: string }; note: Note }
+  | { kind: "notebook"; link: { label: string | null; expiresAt: string | null }; notebook: { title: string; description: string };
+      notes: { id: string; slug: string; title: string; kind: NoteKind; parentId: string | null; position: number | null; pinned: boolean; updatedAt: string }[] };
+export interface AuditEntry { id: number; at: string; actorId: string | null; actorName: string | null; via: string | null; action: string; targetType: string | null; targetId: string | null; notebookId: string | null; summary: string | null; count: number; ip?: string | null }
+export interface Backup { name: string; size: number; createdAt: string; beforeRestore: boolean }
+
+/** While a share link page is open, its token lets pictures and files load. */
+let shareToken: string | null = null;
+export const setShareToken = (t: string | null) => { shareToken = t; };

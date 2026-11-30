@@ -16,7 +16,10 @@ export interface NotebookRow {
   seq: number;
 }
 
-export type Role = "owner" | "editor" | "viewer";
+export type Role = "owner" | "editor" | "commenter" | "viewer";
+/** Owners and editors change things; commenters and viewers read (commenters can also comment). */
+export const canWrite = (r: Role | null | undefined) => r === "owner" || r === "editor";
+export const canComment = (r: Role | null | undefined) => r === "owner" || r === "editor" || r === "commenter";
 
 export const notebookView = (n: NotebookRow, role?: Role | null) => ({
   id: n.id,
@@ -78,7 +81,7 @@ export function requireNotebook(ctx: Ctx, actor: Actor | null, idOrSlug: string,
   const role = roleFor(ctx, actor, nb);
   if (!role) throw notFound("notebook"); // don't leak existence
   if (need !== "read" && actor?.scope === "read") throw forbidden("token is read-only");
-  if (need === "write" && role === "viewer") throw forbidden("read-only access to this notebook");
+  if (need === "write" && !canWrite(role)) throw forbidden("read-only access to this notebook");
   if (need === "owner" && role !== "owner") throw forbidden("only the owner can do that");
   return { nb, role };
 }

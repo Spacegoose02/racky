@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type OneNoteBook, type OneNoteStatus } from "../api";
+import { api, type OneNoteBook, type OneNoteStatus, canWrite } from "../api";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
@@ -13,7 +13,7 @@ export function OneNoteImport() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("");
   const [tagSections, setTagSections] = useState(true);
-  const writable = notebooks.filter((n) => n.role !== "viewer");
+  const writable = notebooks.filter((n) => canWrite(n.role));
 
   const load = useCallback(() => api.onenote().then(setSt).catch((e) => toast((e as Error).message)), [toast]);
   useEffect(() => { load(); }, [load]);

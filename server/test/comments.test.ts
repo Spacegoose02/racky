@@ -21,12 +21,12 @@ describe("comments and mentions", () => {
     expect(extractMentions("hi @Bob and @carol. mail me@example.com `@nope` @dave_")).toEqual(["bob", "carol", "dave"]);
   });
 
-  it("lets readers comment, reply and resolve, and notifies the right people", async () => {
+  it("lets commenters comment, reply and resolve, and notifies the right people", async () => {
     const nb = (await t.call("POST", "/api/notebooks", { token: alice, body: { title: "Guides" } })).body;
-    await t.call("PUT", `/api/notebooks/${nb.id}/members/${bobId}`, { token: alice, body: { role: "viewer" } });
+    await t.call("PUT", `/api/notebooks/${nb.id}/members/${bobId}`, { token: alice, body: { role: "commenter" } });
     const note = (await t.call("POST", "/api/notes", { token: alice, body: { notebookId: nb.id, content: "# Setup\n\nStep one." } })).body;
 
-    // bob (a viewer) comments: alice, the author, hears about it
+    // bob (a commenter) comments: alice, the author, hears about it
     const c1 = await t.call("POST", `/api/notes/${note.id}/comments`, { token: bob, body: { body: "Step one is unclear", quote: "Step one." } });
     expect(c1.status).toBe(201);
     expect(c1.body.author.username).toBe("bob");

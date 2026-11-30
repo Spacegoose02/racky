@@ -29,5 +29,5 @@ export function setup(env: Record<string, string> = {}) {
     const text = res.headers.get("content-type")?.includes("json") ? await res.json() : await res.text();
     return { status: res.status, body: text as any, headers: res.headers };
   };
-  return { ctx, app, call, tokenFor, dir, cleanup: () => { db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
+  return { ctx, app, call, tokenFor, dir, cleanup: () => { ctx.db.close(); fs.rmSync(dir, { recursive: true, force: true }); } };
 }

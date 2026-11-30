@@ -13,7 +13,7 @@ import * as N from "./services/notes.js";
 import * as A from "./services/attachments.js";
 import { pullChanges } from "./services/sync.js";
 import { publicNotebook, publicNoteBySlug } from "./services/publicPages.js";
-import { runBackup } from "./backup.js";
+import { listBackups, restoreBackup, runBackup } from "./backup.js";
 import { VERSION } from "./version.js";
 import { handleMcp } from "./mcp.js";
 import * as SRC from "./services/sources.js";
@@ -31,6 +31,8 @@ import * as CM from "./services/comments.js";
 import * as FT from "./services/fileText.js";
 import * as SITE from "./services/sites.js";
 import * as DB from "./services/database.js";
+import * as AU from "./services/audit.js";
+import * as SL from "./services/shareLinks.js";
 
 export { VERSION };
 
@@ -55,6 +57,9 @@ export function createApp(ctx: Ctx) {
   LK.backfillProps(ctx);
   // Read text out of attachments that don't have it yet (new install, or tools added since).
   setTimeout(() => void FT.indexFiles(ctx), 3000).unref();
+  // Drop audit entries older than RACKY_AUDIT_DAYS, once a day.
+  AU.pruneAudit(ctx);
+  setInterval(() => AU.pruneAudit(ctx), 86400_000).unref();
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);
@@ -112,11 +117,13 @@ export function createApp(ctx: Ctx) {
     const body = await json(c.req.raw, z.object({ username: z.string().max(200), password: z.string().max(500), device: z.string().max(100).optional() }));
     const user = ACC.checkPassword(ctx, body.username, body.password);
     if (!user) {
+      AU.audit(ctx, null, { action: "signin.failed", summary: body.username.slice(0, 100), ip });
       const n = (f?.n ?? 0) + 1;
       failures.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
       throw new HttpError(401, "unauthorized", "wrong username or password");
     }
     failures.delete(ip);
+    AU.audit(ctx, { user, scope: "write", via: "session" }, { action: body.device ? "signin.app" : "signin", targetType: "user", targetId: user.id, summary: body.device ?? null, ip });
     return { user, device: body.device };
   };
   /** Apps sign in with the password once and keep an API token (revocable in Settings). */
@@ -147,9 +154,25 @@ export function createApp(ctx: Ctx) {
   );
   app.get("/api/public/:nb/:note", (c) => c.json(publicNoteBySlug(ctx, c.req.param("nb"), c.req.param("note"))));
 
+  // ---- Share links (no sign-in): /s/<token> ----
+  app.get("/api/s/:token", (c) => c.json(SL.openLink(ctx, c.req.param("token"))));
+  app.get("/api/s/:token/:note", (c) => c.json(SL.openLinkNote(ctx, c.req.param("token"), c.req.param("note"))));
+
   // Attachments allow anonymous reads when the note is public, so they sit before requireActor.
   app.get("/api/attachments/:id", (c) => {
-    const { a, file } = A.requireAttachment(ctx, c.get("actor"), c.req.param("id"), "read");
+    // ?s=<share link token>: pictures and files inside a note opened through a share link.
+    const viaLink = (id: string) => {
+      const row = ctx.db.prepare("SELECT note_id FROM attachments WHERE id = ?").get(id) as { note_id: string | null } | undefined;
+      return !!row?.note_id && SL.linkCoversNote(ctx, c.req.query("s"), row.note_id);
+    };
+    let got: ReturnType<typeof A.requireAttachment>;
+    try {
+      got = A.requireAttachment(ctx, c.get("actor"), c.req.param("id"), "read");
+    } catch (e) {
+      if (!viaLink(c.req.param("id"))) throw e;
+      got = A.requireAttachment(ctx, null, c.req.param("id"), "read", true);
+    }
+    const { a, file } = got;
     if (!fs.existsSync(file)) throw new HttpError(410, "gone", "file missing on disk");
     const inline = /^(image|video|audio)\//.test(a.mime) || a.mime === "application/pdf";
     const headers: Record<string, string> = {
@@ -177,6 +200,29 @@ export function createApp(ctx: Ctx) {
   // ---- Everything below needs a signed-in user or API token ----
   const api = new Hono<Env>();
   api.use("*", requireActor);
+  // Audit every successful change made through the API (and the apps' sync, which uses it).
+  const QUIET = new Set(["notification.read", "me.pref.set", "me.pref.update"]);
+  api.use("*", async (c, next) => {
+    await next();
+    const m = c.req.method;
+    if (m === "GET" || m === "HEAD" || m === "OPTIONS" || c.res.status >= 400) return;
+    const route = [...c.req.matchedRoutes].reverse().find((r) => r.method !== "ALL")?.path;
+    const what = route && AU.actionFor(m, route);
+    if (!what || QUIET.has(what.action)) return;
+    let targetId = what.param ? c.req.param(what.param) ?? null : null;
+    let summary: string | null = null;
+    let notebookId: string | null = null;
+    try {
+      if (c.res.headers.get("content-type")?.includes("json")) {
+        const b = (await c.res.clone().json()) as Record<string, any>;
+        const obj = b?.note ?? b;
+        if (!targetId && typeof obj?.id === "string") targetId = obj.id;
+        summary = typeof obj?.title === "string" ? obj.title : typeof obj?.name === "string" ? obj.name : typeof obj?.label === "string" ? obj.label : null;
+        if (typeof obj?.notebookId === "string") notebookId = obj.notebookId;
+      }
+    } catch { /* not JSON */ }
+    AU.audit(ctx, actor(c), { action: what.action, targetType: what.targetType, targetId, notebookId, summary, ip: c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? null });
+  });
   const actor = (c: { get: (k: "actor") => unknown }) => c.get("actor") as NonNullable<Env["Variables"]["actor"]>;
 
   api.get("/me", (c) => c.json({ user: publicUser(actor(c).user), via: actor(c).via, scope: actor(c).scope }));
@@ -248,6 +294,19 @@ export function createApp(ctx: Ctx) {
   });
 
   // Export / import a notebook (zip of markdown + attachments).
+  api.get("/notebooks/:id/activity", (c) =>
+    c.json(AU.notebookActivity(ctx, actor(c), c.req.param("id"), { before: Number(c.req.query("before")) || undefined, limit: Number(c.req.query("limit")) || undefined })),
+  );
+  api.get("/admin/audit", (c) =>
+    c.json(AU.adminAudit(ctx, actor(c), {
+      before: Number(c.req.query("before")) || undefined, limit: Number(c.req.query("limit")) || undefined,
+      actorId: c.req.query("actor") || undefined, action: c.req.query("action") || undefined,
+    })),
+  );
+  api.get("/notes/:id/share-links", (c) => c.json(SL.listLinks(ctx, actor(c), { noteId: c.req.param("id") })));
+  api.get("/notebooks/:id/share-links", (c) => c.json(SL.listLinks(ctx, actor(c), { notebookId: c.req.param("id") })));
+  api.post("/share-links", async (c) => c.json(SL.createLink(ctx, actor(c), await json(c.req.raw, SL.LinkCreate)), 201));
+  api.delete("/share-links/:id", (c) => c.json(SL.revokeLink(ctx, actor(c), c.req.param("id"))));
   api.get("/notebooks/:id/database", (c) => c.json(DB.database(ctx, actor(c), c.req.param("id"))));
   api.put("/notebooks/:id/props", async (c) => c.json(DB.setProps(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.PropsPut))));
   api.post("/notebooks/:id/views", async (c) => c.json(DB.createView(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.ViewCreate)), 201));
@@ -471,9 +530,24 @@ export function createApp(ctx: Ctx) {
   api.get("/sync", (c) => c.json(pullChanges(ctx, actor(c), Number(c.req.query("since") ?? 0), Number(c.req.query("limit") ?? 500))));
 
   // Admin
-  api.post("/admin/backup", async (c) => {
+  const adminOnly = (c: Context<Env>) => {
     if (!actor(c).user.is_admin || actor(c).scope === "read") throw new HttpError(403, "forbidden", "admins only");
+  };
+  api.post("/admin/backup", async (c) => {
+    adminOnly(c);
     return c.json({ file: path.basename(await runBackup(ctx)) });
+  });
+  api.get("/admin/backups", (c) => {
+    adminOnly(c);
+    return c.json({ backups: listBackups(ctx) });
+  });
+  api.post("/admin/backups/:name/restore", async (c) => {
+    adminOnly(c);
+    try {
+      return c.json(await restoreBackup(ctx, c.req.param("name")));
+    } catch (e) {
+      throw new HttpError(400, "restore_failed", (e as Error).message);
+    }
   });
 
   app.route("/api", api);
