@@ -33,6 +33,9 @@ const paths: Record<string, string> = {
   table: "M3 5h18v14H3zM3 10h18M9 5v14",
   board: "M3 3h18v18H3zM9 3v18M15 3v12",
   refresh: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8",
+  stop: "M7 7h10v10H7z",
+  inbox: "M3 13h5l1 3h6l1-3h5M5 5h14l2 8v6H3v-6z",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM15.5 7.5l3 3L22 7l-3-3",
 };
 

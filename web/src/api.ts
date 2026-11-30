@@ -204,6 +204,18 @@ const net = {
   reindexFiles: (all: boolean) => request<{ ok: boolean }>("POST", "/admin/files/reindex", { all }),
   tree: (notebookId: string) => request<{ pages: TreePage[] }>("GET", `/notebooks/${notebookId}/tree`).then((r) => r.pages),
 
+  capture: () => request<CaptureOverview>("GET", "/capture"),
+  setCaptureNotebook: (notebookId: string | null) => request<CaptureOverview>("PUT", "/capture/prefs", { notebookId }),
+  createEmailHook: (b: { name?: string; notebookId?: string | null; allowedSenders?: string[] }) => request<CaptureHook & { token: string; path: string }>("POST", "/capture/email", b),
+  rotateHook: (id: string) => request<CaptureHook & { token: string; path: string }>("POST", `/capture/hooks/${id}/rotate`),
+  updateHook: (id: string, b: { name?: string; notebookId?: string | null; allowedSenders?: string[] }) => request<CaptureHook>("PATCH", `/capture/hooks/${id}`, b),
+  deleteHook: (id: string) => request<void>("DELETE", `/capture/hooks/${id}`),
+  clip: (b: { url: string; title?: string; mode?: "page" | "selection" | "bookmark"; html?: string; text?: string; comment?: string; notebookId?: string; tags?: string[] }) =>
+    request<Note>("POST", "/clip", b),
+  transcribe: (attachmentId: string) => request<{ text: string }>("POST", `/attachments/${attachmentId}/transcribe`).then((r) => r.text),
+  transcription: () => request<TranscriptionSettings>("GET", "/admin/transcription"),
+  saveTranscription: (b: { url?: string; key?: string | null; model?: string; language?: string }) => request<TranscriptionSettings>("PUT", "/admin/transcription", b),
+
   adminSettings: () => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("GET", "/admin/settings"),
   saveAdminSettings: (b: { onenoteClientId?: string }) => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("PUT", "/admin/settings", b),
   onenote: () => request<OneNoteStatus>("GET", "/onenote"),
@@ -417,9 +429,18 @@ function withE2E(a: BaseApi): BaseApi {
 export const api = withE2E(baseApi);
 
 /** Markdown to insert for an uploaded file. */
+export interface CaptureHook {
+  id: string; kind: "email" | "telegram" | "discord"; name: string; notebookId: string | null;
+  config: { allowedSenders?: string[]; [k: string]: unknown };
+  createdAt: string; lastUsedAt: string | null; uses: number; lastError: string | null;
+}
+export interface CaptureOverview { notebookId: string | null; hooks: CaptureHook[]; transcription: boolean }
+export interface TranscriptionSettings { url: string; model: string; language: string; hasKey: boolean; enabled: boolean }
+
 export function attachmentMarkdown(a: Attachment) {
   const name = a.filename.replace(/[[\]]/g, "");
   if (a.mime.startsWith("image/")) return `![${name}](${a.url})`;
+  if (a.mime.startsWith("audio/")) return `![${name}](${a.url})`; // rendered as <audio> by Markdown
   if (a.mime.startsWith("video/")) return `![${name}](${a.url})`; // rendered as <video> by Markdown
   return `[📎 ${name}](${a.url})`;
 }

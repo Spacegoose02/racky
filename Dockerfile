@@ -10,6 +10,7 @@ COPY web/package.json web/
 RUN npm ci --ignore-scripts
 COPY server server
 COPY web web
+COPY clipper clipper
 RUN npm run build && npm prune --omit=dev
 
 FROM ${NODE_IMAGE}

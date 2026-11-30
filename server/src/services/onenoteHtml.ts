@@ -33,7 +33,11 @@ export { resourceId };
 
 const isEl = (n: Node): n is HTMLElement => n.nodeType === NodeType.ELEMENT_NODE;
 const style = (el: HTMLElement) => (el.getAttribute("style") ?? "").toLowerCase();
-const BLOCKS = new Set(["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "pre", "blockquote", "cite", "img", "object", "iframe", "br", "hr"]);
+const BLOCKS = new Set([
+  "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "table", "pre", "blockquote", "cite", "img", "object", "iframe", "br", "hr",
+  // web pages (clipper, email)
+  "section", "article", "main", "header", "footer", "figure", "figcaption", "aside", "dl", "dt", "dd", "details", "summary", "center",
+]);
 
 function escapeText(s: string) {
   return s.replace(/([\\`*[\]])/g, "\\$1").replace(/(^|\s)([#>])/g, "$1\\$2").replace(/(^|\s)_|_($|\s)/g, (m) => m.replace("_", "\\_"));
@@ -124,7 +128,11 @@ function block(el: HTMLElement, o: Opts): string[] {
   }
   if (tag === "hr") return ["---"];
   if (tag === "img" || tag === "object" || tag === "iframe") { const m = media(el, o); return m ? [m] : []; }
-  if (tag === "pre") return ["```\n" + el.text.replace(/\n+$/, "") + "\n```"];
+  if (tag === "pre") {
+    // <pre> is kept as raw text, so tags inside it (<code>, highlighting spans) are still there.
+    const raw = /</.test(el.rawText) ? parse(`<div>${el.rawText.replace(/<br\s*\/?>/gi, "\n")}</div>`).text : el.text;
+    return ["```" + (el.getAttribute("data-lang") ?? "") + "\n" + raw.replace(/\n+$/, "") + "\n```"];
+  }
   if (tag === "ul" || tag === "ol") return [list(el, o, 0)];
   if (tag === "table") return [table(el, o)];
   if (tag === "blockquote" || tag === "cite") {
@@ -190,5 +198,58 @@ export function onenoteToMarkdown(html: string, resources: Map<string, string> =
   blocks(body, { resources }, out);
   // OneNote lists are often split into one <ul> per item; markdown joins them back.
   const markdown = out.join("\n\n").replace(/^(\s*(?:-|\d+\.) .*)\n\n(?=\s*(?:-|\d+\.) )/gm, "$1\n").replace(/\n{3,}/g, "\n\n").trim();
+  return { title, markdown };
+}
+
+// ---- Any web page or email (web clipper, email-to-note) ----
+
+const JUNK = "script, style, noscript, template, svg, canvas, form, button, input, select, textarea, nav, iframe:not([src*='youtube']):not([src*='vimeo']), [aria-hidden='true'], [hidden], .sr-only, .visually-hidden";
+const PAGE_JUNK = "header, footer, aside, [role='navigation'], [role='banner'], [role='contentinfo'], [role='complementary'], .advert, .ads, .ad, .cookie, .newsletter, .share, .social, .comments, #comments, .related";
+
+function absolute(url: string, base?: string) {
+  if (!url || /^(data:|javascript:)/i.test(url)) return "";
+  try { return base ? new URL(url, base).href : url; } catch { return url; }
+}
+
+/**
+ * HTML to markdown for clipped pages and emails. `page` picks the main part of a full web page
+ * (article / main / the body) and drops menus, headers and footers. Relative links and pictures
+ * are made absolute with `baseUrl`.
+ */
+export function htmlToMarkdown(html: string, opts: { baseUrl?: string; page?: boolean; resources?: Map<string, string> } = {}) {
+  const resources = opts.resources ?? new Map<string, string>();
+  const root = parse(html, { blockTextElements: { pre: true, script: false, style: false, noscript: false } });
+  const title = (root.querySelector("meta[property='og:title']")?.getAttribute("content") || root.querySelector("title")?.text || "").trim();
+  for (const el of root.querySelectorAll(JUNK)) el.remove();
+  let body: HTMLElement = root.querySelector("body") ?? root;
+  if (opts.page) {
+    const main = root.querySelector("article") ?? root.querySelector("main") ?? root.querySelector("[role='main']") ?? root.querySelector("#content, .content, .post, .entry-content");
+    if (main && main.text.trim().length > 200) body = main;
+    for (const el of body.querySelectorAll(PAGE_JUNK)) el.remove();
+  }
+  for (const img of body.querySelectorAll("img")) {
+    const raw = img.getAttribute("src") || img.getAttribute("data-src") || img.getAttribute("data-lazy-src") || "";
+    if (resources.has(raw)) continue; // e.g. an email's cid: picture, already saved as an attachment
+    const src = absolute(raw, opts.baseUrl);
+    if (src && /^https?:/i.test(src)) img.setAttribute("src", src);
+    else img.remove();
+  }
+  for (const a of body.querySelectorAll("a")) {
+    const href = a.getAttribute("href") ?? "";
+    if (href.startsWith("#")) a.removeAttribute("href");
+    else if (href) a.setAttribute("href", absolute(href, opts.baseUrl));
+  }
+  // <pre><code class="language-js"> keeps its language
+  for (const pre of body.querySelectorAll("pre")) {
+    const lang = `${pre.getAttribute("class") ?? ""} ${pre.rawText.match(/^\s*<code[^>]*class="([^"]*)"/)?.[1] ?? ""}`.match(/(?:language|lang)-([\w+#-]+)/)?.[1];
+    if (lang) pre.setAttribute("data-lang", lang);
+  }
+  const out: string[] = [];
+  blocks(body, { resources }, out);
+  const markdown = out
+    .join("\n\n")
+    .replace(/^(\s*(?:-|\d+\.) .*)\n\n(?=\s*(?:-|\d+\.) )/gm, "$1\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return { title, markdown };
 }

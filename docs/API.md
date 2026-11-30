@@ -149,6 +149,19 @@ docs/encryption.md). Notes in such a notebook must have `content` and `title` th
 request is refused (400). They are left out of search, and comments, attachments, share links and public
 visibility are refused. Lists return their whole `content` instead of an `excerpt`.
 
+## Capture (see docs/capture.md)
+- `POST /clip` `{ url, title?, mode: "page"|"selection"|"bookmark", html?, text?, comment?, notebookId?, tags? }` -> note.
+  `html` is the page (or the selection's HTML); it is turned into markdown with `source`/`clipped`/`type` front matter.
+- `GET /capture` -> `{ notebookId, hooks, transcription }`; `PUT /capture/prefs { notebookId|null }` (where captures go;
+  null = an "Inbox" notebook made on first use).
+- `POST /capture/email { name?, notebookId?, allowedSenders? }` -> hook plus `token` and `path` (shown once).
+  `POST /capture/hooks/:id/rotate` (new secret), `PATCH /capture/hooks/:id { name?, notebookId?, allowedSenders? }`,
+  `DELETE /capture/hooks/:id`.
+- `POST /api/capture/email/<token>` (no sign-in): an email as raw MIME, Postmark JSON, generic JSON or a Mailgun/SendGrid
+  form. 201 `{ ok, id }`; 403 when the sender isn't allowed; 404 for an unknown secret.
+- `POST /attachments/:id/transcribe` -> `{ text }` (audio only; 409 when no service is set up).
+- Admin: `GET`/`PUT /admin/transcription { url?, key?|null, model?, language? }` -> `{ url, model, language, hasKey, enabled }`.
+
 ## Database views
 Properties are front matter at the top of a note (`---\nstatus: Doing\ndue: 2026-12-03\n---`). The notebook stores
 their types and its saved views.

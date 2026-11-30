@@ -683,3 +683,23 @@ label.stack { display: grid; gap: 6px; }
 .unlock .row input { flex: 1; min-width: 0 !important; }
 label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 label.check input { width: auto; min-width: 0 !important; }
+
+/* ---- Capture ---- */
+.row.center { align-items: center; }
+.row.end { justify-content: flex-end; }
+.capture h3 { margin: 18px 0 4px; font-size: 1rem; }
+.capture label { display: block; margin: 6px 0; }
+.capture details { margin: 8px 0; }
+.capture details ol { padding-left: 20px; }
+.card-inset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 8px 0; background: var(--panel-2); }
+.capture .warn { color: var(--danger, #d9534f); }
+.bookmarklet { cursor: grab; }
+.capture code.token { word-break: break-all; }
+.icon-btn.recording { color: var(--danger, #e5484d); display: inline-flex; gap: 4px; align-items: center; animation: rec-pulse 1.2s ease-in-out infinite; }
+@keyframes rec-pulse { 50% { opacity: 0.55; } }
+.md-audio { width: 100%; max-width: 480px; display: block; margin: 6px 0; }
+.clip-page { padding-top: 16px; }
+.clip-page label { display: block; margin: 8px 0; }
+.clip-page input, .clip-page textarea, .clip-page select { width: 100%; }
+.clip-page .clip-url { word-break: break-all; }
+.clip-modes { margin: 8px 0; }

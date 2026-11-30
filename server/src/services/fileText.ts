@@ -4,8 +4,9 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import { unzipSync, strFromU8 } from "fflate";
 import type { Ctx } from "./context.js";
-import { now } from "../util.js";
+import { HttpError, badRequest, now } from "../util.js";
 import type { AttachmentRow } from "./attachments.js";
+import { isAudio, transcribeBytes, transcriptionEnabled } from "./capture.js";
 
 /**
  * Text inside attachments, so search finds words in PDFs, Office files, text files and
@@ -122,30 +123,65 @@ export function indexFiles(ctx: Ctx): Promise<void> {
   return busy;
 }
 
+/** Save the words found in a file, for search (and for the transcript of a voice note). */
+export function storeText(ctx: Ctx, a: AttachmentRow, status: string, method: string | null, text: string, error: string | null = null) {
+  if (!ctx.db.open) return "";
+  const body = text.replace(/\u0000/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_TEXT);
+  ctx.db.transaction(() => {
+    if (!ctx.db.prepare("SELECT 1 FROM attachments WHERE id = ?").get(a.id)) return; // deleted meanwhile
+    ctx.db.prepare("DELETE FROM attachment_fts WHERE attachment_id = ?").run(a.id);
+    if (body) ctx.db.prepare("INSERT INTO attachment_fts (attachment_id, filename, body) VALUES (?,?,?)").run(a.id, a.filename, body);
+    ctx.db
+      .prepare(
+        `INSERT INTO attachment_text (attachment_id, status, method, chars, error, updated_at) VALUES (?,?,?,?,?,?)
+         ON CONFLICT(attachment_id) DO UPDATE SET status = excluded.status, method = excluded.method, chars = excluded.chars, error = excluded.error, updated_at = excluded.updated_at`,
+      )
+      .run(a.id, body ? status : status === "error" ? "error" : "none", method, body.length, error, now());
+  })();
+  return body;
+}
+
 async function indexOne(ctx: Ctx, a: AttachmentRow) {
   const file = path.join(ctx.config.attachmentsDir, a.storage_path);
-  const save = (status: string, method: string | null, text: string, error: string | null = null) => {
-    if (!ctx.db.open) return;
-    ctx.db.transaction(() => {
-      if (!ctx.db.prepare("SELECT 1 FROM attachments WHERE id = ?").get(a.id)) return; // deleted meanwhile
-      ctx.db.prepare("DELETE FROM attachment_fts WHERE attachment_id = ?").run(a.id);
-      const body = text.replace(/\u0000/g, "").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, MAX_TEXT);
-      if (body) ctx.db.prepare("INSERT INTO attachment_fts (attachment_id, filename, body) VALUES (?,?,?)").run(a.id, a.filename, body);
-      ctx.db
-        .prepare(
-          `INSERT INTO attachment_text (attachment_id, status, method, chars, error, updated_at) VALUES (?,?,?,?,?,?)
-           ON CONFLICT(attachment_id) DO UPDATE SET status = excluded.status, method = excluded.method, chars = excluded.chars, error = excluded.error, updated_at = excluded.updated_at`,
-        )
-        .run(a.id, body ? status : "none", method, body.length, error, now());
-    })();
-  };
   try {
-    if (!fs.existsSync(file)) return save("error", null, "", "file missing");
+    if (!fs.existsSync(file)) return storeText(ctx, a, "error", null, "", "file missing");
+    // Voice notes and other audio: speech to text, when a transcription service is set up.
+    if (isAudio(a)) {
+      if (!transcriptionEnabled(ctx) || a.size > MAX_AUDIO) return storeText(ctx, a, "none", null, "");
+      return storeText(ctx, a, "done", "transcript", await transcribeFile(ctx, a));
+    }
     const r = await extractText(file, a);
-    if (!r) return save("none", null, "");
-    save("done", r.method, r.text);
+    if (!r) return storeText(ctx, a, "none", null, "");
+    storeText(ctx, a, "done", r.method, r.text);
   } catch (e) {
-    save("error", null, "", String((e as Error).message ?? e).slice(0, 300));
+    storeText(ctx, a, "error", null, "", String((e as Error).message ?? e).slice(0, 300));
+  }
+}
+
+const MAX_AUDIO = 25 * 1024 * 1024;
+const inflight = new Map<string, Promise<string>>();
+/** One transcription per file at a time, shared by the background pass and the voice-note button. */
+function transcribeFile(ctx: Ctx, a: AttachmentRow): Promise<string> {
+  let p = inflight.get(a.id);
+  if (!p) {
+    const file = path.join(ctx.config.attachmentsDir, a.storage_path);
+    p = transcribeBytes(ctx, new Uint8Array(fs.readFileSync(file)), a.filename, a.mime).finally(() => inflight.delete(a.id));
+    inflight.set(a.id, p);
+  }
+  return p;
+}
+
+/** The transcript of an audio attachment, made now if it doesn't exist yet. */
+export async function transcribeAttachment(ctx: Ctx, a: AttachmentRow) {
+  if (!isAudio(a)) throw badRequest("not an audio file");
+  if (a.size > MAX_AUDIO) throw new HttpError(413, "too_large", "audio over 25 MB can't be transcribed");
+  const t = ctx.db.prepare("SELECT status, method FROM attachment_text WHERE attachment_id = ?").get(a.id) as { status: string; method: string | null } | undefined;
+  if (t?.status === "done" && t.method === "transcript") return { text: attachmentText(ctx, a.id).text };
+  try {
+    return { text: storeText(ctx, a, "done", "transcript", await transcribeFile(ctx, a)) };
+  } catch (e) {
+    storeText(ctx, a, "error", null, "", String((e as Error).message ?? e).slice(0, 300));
+    throw e;
   }
 }
 

@@ -5,6 +5,7 @@ import { useUploads } from "./useUploads";
 import { useSuggest } from "./useSuggest";
 import { EmojiButton } from "./EmojiButton";
 import { Icon } from "./Icon";
+import { VoiceButton, appendBlock } from "./VoiceButton";
 
 const DRAFT_KEY = "racky.draft";
 
@@ -78,6 +79,7 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
       {suggest.box}
       <div className="composer-bar">
         <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>
+        <VoiceButton onInsert={(md) => setText((t) => appendBlock(t, md))} onError={toast} />
         <EmojiButton target={ref} value={text} onChange={setText} />
         <button className={`icon-btn ${pinned ? "on" : ""}`} title="Pin" onClick={() => setPinned(!pinned)}><Icon name="pin" /></button>
         {!notebookId && (

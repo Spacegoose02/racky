@@ -33,6 +33,7 @@ import * as SITE from "./services/sites.js";
 import * as DB from "./services/database.js";
 import * as AU from "./services/audit.js";
 import * as SL from "./services/shareLinks.js";
+import * as CAP from "./services/capture.js";
 
 export { VERSION };
 
@@ -157,6 +158,13 @@ export function createApp(ctx: Ctx) {
   // ---- Share links (no sign-in): /s/<token> ----
   app.get("/api/s/:token", (c) => c.json(SL.openLink(ctx, c.req.param("token"))));
   app.get("/api/s/:token/:note", (c) => c.json(SL.openLinkNote(ctx, c.req.param("token"), c.req.param("note"))));
+
+  // ---- Email-to-note (no sign-in: the secret in the URL is the key) ----
+  app.post("/api/capture/email/:token", async (c) => {
+    const { note, actor: who } = await CAP.receiveEmail(ctx, c.req.param("token"), c.req.raw);
+    AU.audit(ctx, who, { action: "capture.email", targetType: "note", targetId: note.id, notebookId: note.notebookId, summary: note.title });
+    return c.json({ ok: true, id: note.id }, 201);
+  });
 
   // Attachments allow anonymous reads when the note is public, so they sit before requireActor.
   app.get("/api/attachments/:id", (c) => {
@@ -465,6 +473,38 @@ export function createApp(ctx: Ctx) {
     A.requireAttachment(ctx, actor(c), c.req.param("id"), "read");
     return c.json(FT.attachmentText(ctx, c.req.param("id")));
   });
+  api.post("/attachments/:id/transcribe", async (c) => {
+    const { a } = A.requireAttachment(ctx, actor(c), c.req.param("id"), "write");
+    return c.json(await FT.transcribeAttachment(ctx, a));
+  });
+
+  // ---- Capture: web clipper, email addresses, bots, transcription ----
+  api.get("/capture", (c) => c.json(CAP.captureOverview(ctx, actor(c))));
+  api.put("/capture/prefs", async (c) => c.json(CAP.setCapturePrefs(ctx, actor(c), await json(c.req.raw, CAP.CapturePrefs))));
+  api.post("/capture/email", async (c) => c.json(CAP.createEmailHook(ctx, actor(c), await json(c.req.raw, CAP.EmailHookCreate)), 201));
+  api.post("/capture/hooks/:id/rotate", (c) => c.json(CAP.rotateHook(ctx, actor(c), c.req.param("id"))));
+  api.patch("/capture/hooks/:id", async (c) => c.json(CAP.updateHook(ctx, actor(c), c.req.param("id"), await json(c.req.raw, CAP.HookUpdate))));
+  api.delete("/capture/hooks/:id", (c) => {
+    CAP.deleteHook(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.post("/clip", async (c) => c.json(CAP.clip(ctx, actor(c), await json(c.req.raw, CAP.ClipInput)), 201));
+  api.get("/admin/transcription", (c) => {
+    ACC.requireAdmin(actor(c));
+    return c.json(CAP.transcriptionSettings(ctx));
+  });
+  api.put("/admin/transcription", async (c) => {
+    ACC.requireAdmin(actor(c));
+    const before = CAP.transcriptionEnabled(ctx);
+    const r = CAP.updateTranscription(ctx, await json(c.req.raw, CAP.TranscriptionInput));
+    if (r.enabled && !before) {
+      // Audio that was skipped before now gets a transcript, in the background.
+      FT.reindexFiles(ctx, "none-or-error");
+      void FT.indexFiles(ctx);
+    }
+    return c.json(r);
+  });
+
   api.get("/admin/files", async (c) => {
     ACC.requireAdmin(actor(c));
     return c.json({ tools: await FT.detectTools(), ...FT.fileTextStatus(ctx) });
@@ -602,6 +642,7 @@ const MIME: Record<string, string> = {
   ".woff": "font/woff",
   ".ttf": "font/ttf",
   ".txt": "text/plain; charset=utf-8",
+  ".zip": "application/zip",
 };
 
 function sourceOf(h: string | undefined): N.Source {

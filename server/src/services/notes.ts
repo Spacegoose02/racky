@@ -30,7 +30,7 @@ export interface NoteRow {
   position: number | null;
 }
 
-export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import";
+export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import" | "capture";
 
 export interface NoteView {
   id: string; notebookId: string; slug: string; title: string; content?: string; excerpt?: string; tags: string[];

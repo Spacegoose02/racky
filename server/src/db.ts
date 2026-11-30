@@ -397,6 +397,23 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE notebooks ADD COLUMN encryption TEXT;
   `,
+  // 16: capture hooks: inbound email addresses (secret URLs) and Telegram / Discord bots.
+  `
+  CREATE TABLE capture_hooks (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    token_hash TEXT UNIQUE,
+    notebook_id TEXT REFERENCES notebooks(id) ON DELETE SET NULL,
+    config TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    uses INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT
+  );
+  CREATE INDEX capture_hooks_user ON capture_hooks(user_id);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

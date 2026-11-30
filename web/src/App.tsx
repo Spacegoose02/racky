@@ -13,8 +13,9 @@ import { DailyPage } from "./pages/DailyPage";
 import { InboxPage } from "./pages/InboxPage";
 import { GraphPage } from "./pages/GraphPage";
 import { SharePage } from "./pages/SharePage";
+import { ClipPage } from "./pages/ClipPage";
 
-const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph"];
+const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph", "/clip"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
 
 function Routed() {
@@ -57,6 +58,7 @@ function Routed() {
 
   return (
     <Routes>
+      <Route path="clip" element={<ClipPage />} />
       <Route element={<Layout />}>
         <Route index element={<StreamPage />} />
         <Route path="nb/:slug" element={<StreamPage />} />

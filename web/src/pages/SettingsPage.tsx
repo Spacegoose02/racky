@@ -4,6 +4,7 @@ import { ActivityList } from "../components/ShareLinks";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
+import { CaptureSettings } from "../components/Capture";
 import { UserAdmin, YourAccount } from "../components/Accounts";
 import { OneNoteImport, ServerSettings } from "../components/OneNoteImport";
 import { THEMES, getTheme, setTheme, type ThemeId } from "../theme";
@@ -102,6 +103,8 @@ export function SettingsPage() {
         <pre className="code-snippet">{`curl -H "Authorization: Bearer $TOKEN" ${origin}/api/notebooks/<project>/files/agents-md > AGENTS.md
 curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}/api/notebooks/<project>/files/agents-md`}</pre>
       </section>
+
+      <CaptureSettings />
 
       <Integrations />
 

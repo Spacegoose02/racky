@@ -36,6 +36,7 @@ write notes through API tokens and the MCP server at `/mcp`.
 
 ```
 app/               Tauri 2 shell for Windows, Linux and Android (loads web/dist), see docs/apps.md
+clipper/           web clipper browser extension (MV3); pack.mjs zips it into web/dist at build time
 web/               React web app (served by the server from web/dist)
   src/offline.ts   apps: offline copy in IndexedDB, sync engine, outbox
   src/platform.ts  isApp (inside Tauri), device name
@@ -98,6 +99,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_MAX_UPLOAD_BYTES` | 1073741824 | |
 | `RACKY_BACKUP_INTERVAL_HOURS` | 24 | 0 disables |
 | `RACKY_BACKUP_KEEP` | 14 | snapshots kept in `/data/backups` (Settings > Backups can restore one in place) |
+| `RACKY_TRANSCRIBE_URL` / `_KEY` / `_MODEL` / `_LANGUAGE` | | speech-to-text fallback when Settings > Capture is empty (OpenAI-compatible) |
 | `RACKY_AUDIT_DAYS` | 365 | audit log entries older than this are dropped daily; 0 keeps everything |
 | `RACKY_PUBLIC_URL` | | e.g. `https://notes.sgiu.net` |
 | `RACKY_WEB_DIR` | `web/dist` if built (`/app/web` in Docker) | built web app to serve; SPA fallback for every non-API path |
@@ -116,7 +118,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `attachment_text` + `attachment_fts` (words found in files), `notebook_sites` (doc-site look, custom `domain`),
 `site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
 `note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views),
-`audit_log` (every change and sign-in), `share_links` (hashed tokens, optional expiry, revocable).
+`audit_log` (every change and sign-in), `share_links` (hashed tokens, optional expiry, revocable),
+`capture_hooks` (email addresses and chat bots that file notes for one person; secrets hashed).
 `notebooks.encryption` (JSON: salt, rounds, check) marks an end-to-end encrypted notebook.
 Roles: owner, editor, commenter (read + comment), viewer (read only). Migration 14 turned old viewers into commenters.
 
@@ -256,7 +259,12 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    `backup.ts` swaps `ctx.db` in place); end-to-end encrypted notebooks (done: `web/src/crypto.ts`, `api.ts`
    `withE2E` encrypts note writes and decrypts every answer; the server refuses plain text there and skips
    indexing; see docs/encryption.md. Not yet: changing the passphrase, encrypted attachments).
-8. **Capture**: web clipper browser extension; email-to-note; Telegram and Discord capture; voice notes with transcription.
+8. **Capture**: web clipper (done: `POST /clip`, `htmlToMarkdown` in `services/onenoteHtml.ts`, bookmarklet + `/clip`
+   page, MV3 extension in `clipper/` zipped into `web/dist/racky-clipper.zip` by `clipper/pack.mjs` during the web build);
+   email-to-note (done: `services/capture.ts`, `capture_hooks` table, secret URL `/api/capture/email/<token>`, reads raw
+   MIME via postal-mime, Postmark, Mailgun, SendGrid); voice notes with transcription (done: `VoiceButton.tsx`,
+   OpenAI-compatible speech-to-text set by admins, transcripts stored as attachment text so search finds them).
+   See docs/capture.md. Still to do: Telegram and Discord capture (hooks of kind telegram/discord).
 9. **AI**: ask questions over your notes with cited answers (needs an AI provider key in settings).
 10. **Live collaborative editing** (CRDT, e.g. Yjs over a websocket), replacing last-write-wins while two people edit.
 

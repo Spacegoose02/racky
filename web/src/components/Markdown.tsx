@@ -33,6 +33,8 @@ function useAuthedSrc(src?: string) {
 
 function Media({ src, alt, eager }: { src?: string; alt?: string; eager?: boolean }) {
   const url = useAuthedSrc(src);
+  const isAudio = /\.(mp3|m4a|wav|ogg|oga|opus|weba|flac|aac)$/i.test(alt ?? "") || /\.(mp3|m4a|wav|ogg|oga|opus|weba|flac|aac)(\?|$)/i.test(src ?? "");
+  if (isAudio) return <audio src={url} controls preload="metadata" className="md-audio" />;
   const isVideo = /\.(mp4|webm|mov|m4v)$/i.test(alt ?? "") || /\.(mp4|webm|mov)(\?|$)/i.test(src ?? "");
   if (isVideo) return <video src={url} controls preload="metadata" className="md-media" />;
   return <img src={url} alt={alt} loading={eager ? "eager" : "lazy"} className="md-media" />;

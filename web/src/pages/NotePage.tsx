@@ -12,6 +12,7 @@ import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
 import { useSuggest } from "../components/useSuggest";
 import { EmojiButton } from "../components/EmojiButton";
+import { VoiceButton, appendBlock } from "../components/VoiceButton";
 import { buildTree, useTree, type TreeNode } from "../components/PageTree";
 import { Icon } from "../components/Icon";
 import { VisibilityIcon } from "../components/NoteCard";
@@ -158,6 +159,9 @@ export function NotePage() {
           </div>
           {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
           {!readOnly && !encrypted && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
+          {!readOnly && !encrypted && note && (
+            <VoiceButton noteId={note.id} onInsert={(md) => { setContent((c) => appendBlock(c, md)); setState("dirty"); }} onError={toast} />
+          )}
           {encrypted && <LockButton notebookId={nb!.id} />}
           <ExportMenu note={note} title={title} content={content} />
           {!encrypted && (
