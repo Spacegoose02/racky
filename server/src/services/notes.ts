@@ -6,6 +6,7 @@ import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type No
 import { noteShareRole } from "./sharing.js";
 import { setLinks } from "./links.js";
 import { smartSearch } from "./search.js";
+import { commentCount, notifyNoteMentions } from "./comments.js";
 import { forbidden as forbiddenErr } from "../util.js";
 
 export interface NoteRow {
@@ -213,6 +214,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
     claimAttachments(ctx, id, actor.user.id, input.content);
     setLinks(ctx, id, input.content);
     addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
+    notifyNoteMentions(ctx, actor, id, "", input.content);
   })();
   return noteView(ctx, rawNote(ctx, id)!);
 }
@@ -255,7 +257,7 @@ export function upsertNote(
 export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
   const { note, role } = requireNote(ctx, actor, id, "read");
   // "access" tells the UI whether it may edit (viewer = read only).
-  return { ...noteView(ctx, note), access: role, ancestors: ancestors(ctx, note) };
+  return { ...noteView(ctx, note), access: role, ancestors: ancestors(ctx, note), openComments: commentCount(ctx, note.id) };
 }
 
 /**
@@ -321,6 +323,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
       claimAttachments(ctx, note.id, actor.user.id, content);
       setLinks(ctx, note.id, content);
       addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
+      if (content !== note.content) notifyNoteMentions(ctx, actor, note.id, note.content, content);
     }
   })();
   return { note: noteView(ctx, rawNote(ctx, note.id)!), conflict };

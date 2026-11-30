@@ -6,6 +6,7 @@ import { NotebookDialog } from "./NotebookDialog";
 import { CommandPalette } from "./CommandPalette";
 import { PageTree } from "./PageTree";
 import { useSavedSearches } from "./SavedSearches";
+import { useUnread } from "../pages/InboxPage";
 import { syncOfflineNow } from "../api";
 import type { OfflineStatus } from "../offline";
 
@@ -37,6 +38,7 @@ export function Layout() {
   const searchRef = useRef<HTMLInputElement>(null);
   const activeTag = params.get("tag");
   const saved = useSavedSearches();
+  const unread = useUnread();
 
   useEffect(() => setOpen(false), [loc.pathname, loc.search]);
 
@@ -91,6 +93,7 @@ export function Layout() {
         </form>
         <nav>
           <NavLink to="/" end className={({ isActive }) => `side-link ${isActive && !activeTag && !params.get("pinned") && !params.get("shared") ? "active" : ""}`}><Icon name="home" size={16} /> All notes</NavLink>
+          <NavLink to="/inbox" className="side-link"><Icon name="bell" size={16} /> Inbox<span className="grow" />{unread > 0 && <span className="badge">{unread}</span>}</NavLink>
           <NavLink to="/today" className="side-link"><Icon name="calendar" size={16} /> Today</NavLink>
           <NavLink to="/?pinned=true" className={() => `side-link ${params.get("pinned") ? "active" : ""}`}><Icon name="pin" size={16} /> Pinned</NavLink>
           <NavLink to="/kb" className="side-link"><Icon name="graph" size={16} /> Knowledge base</NavLink>

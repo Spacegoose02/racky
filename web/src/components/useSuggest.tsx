@@ -7,11 +7,13 @@ type Item = { key: string; label: string; hint: string; insert: string };
 /**
  * Suggestions while typing in a markdown textarea:
  *  - [[ suggests page titles (inserts "Title]]"),
- *  - :name suggests emoji (inserts the emoji).
+ *  - :name suggests emoji (inserts the emoji),
+ *  - @name suggests people (inserts "@username ").
  * Arrow keys move, Enter or Tab inserts, Escape closes.
  */
 export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: string, edit: (v: string) => void, opts: { selfId?: string; wiki?: boolean } = {}) {
-  const [query, setQuery] = useState<{ kind: "wiki" | "emoji"; q: string; start: number } | null>(null);
+  const [query, setQuery] = useState<{ kind: "wiki" | "emoji" | "people"; q: string; start: number } | null>(null);
+  const [people, setPeople] = useState<{ id: string; username: string; displayName: string | null }[] | null>(null);
   const [titles, setTitles] = useState<{ id: string; title: string; nb: string }[] | null>(null);
   const [emoji, setEmoji] = useState<EmojiGroup[] | null>(null);
   const [sel, setSel] = useState(0);
@@ -28,6 +30,13 @@ export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: 
         setTitles([]);
         api.kb().then((kb) => setTitles(kb.notebooks.flatMap((b) => b.notes.map((n) => ({ id: n.id, title: n.title, nb: b.title }))))).catch(() => {});
       }
+      return;
+    }
+    const at = before.match(/(?:^|[\s(])@([a-zA-Z0-9._-]{0,40})$/);
+    if (at) {
+      setQuery({ kind: "people", q: at[1]!, start: el.selectionStart - at[1]!.length - 1 });
+      setSel(0);
+      if (!people) { setPeople([]); api.people().then(setPeople).catch(() => {}); }
       return;
     }
     const e = before.match(/(?:^|[\s(])(:[a-z0-9_+-]{2,30})$/i);
@@ -49,6 +58,13 @@ export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: 
       .sort((a, b) => Number(b.title.toLowerCase().startsWith(q)) - Number(a.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title))
       .slice(0, 8)
       .map((t) => ({ key: t.id, label: t.title, hint: t.nb, insert: t.title + "]]" }));
+  } else if (query?.kind === "people") {
+    const q = query.q.toLowerCase();
+    items = (people ?? [])
+      .filter((p) => p.username.toLowerCase().includes(q) || (p.displayName ?? "").toLowerCase().includes(q))
+      .sort((a, b) => Number(b.username.toLowerCase().startsWith(q)) - Number(a.username.toLowerCase().startsWith(q)) || a.username.localeCompare(b.username))
+      .slice(0, 8)
+      .map((p) => ({ key: p.id, label: p.displayName || p.username, hint: `@${p.username}`, insert: `@${p.username} ` }));
   } else if (query?.kind === "emoji" && emoji) {
     items = searchEmoji(emoji, query.q, 8).map((em: Emoji) => {
       const e = withTone(em);

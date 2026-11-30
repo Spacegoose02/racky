@@ -14,6 +14,7 @@ import { Icon } from "../components/Icon";
 import { VisibilityIcon } from "../components/NoteCard";
 import { isDailyNote, isTemplate, useFromTemplate } from "../components/Templates";
 import { DayNav } from "./DailyPage";
+import { CommentsPanel } from "../components/Comments";
 
 type Mode = "write" | "split" | "preview";
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -28,7 +29,11 @@ export function NotePage() {
   const [title, setTitle] = useState("");
   const [mode, setMode] = useState<Mode>(() => (localStorage.getItem("racky.editorMode") as Mode) || (innerWidth > 1100 ? "split" : "write"));
   const [state, setState] = useState<SaveState>("saved");
-  const [panel, setPanel] = useState<"details" | "history" | null>(innerWidth > 1300 ? "details" : null);
+  const [params] = useSearchParams();
+  const focusComment = params.get("c");
+  const [panel, setPanel] = useState<"details" | "history" | "comments" | null>(focusComment ? "comments" : innerWidth > 1300 ? "details" : null);
+  const [quote, setQuote] = useState("");
+  const [openComments, setOpenComments] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const ref = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<Note | null>(null);
@@ -42,8 +47,17 @@ export function NotePage() {
 
   useEffect(() => {
     setNote(null);
-    api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); }).catch((e) => setError(e.message));
+    api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); setOpenComments(n.openComments ?? 0); }).catch((e) => setError(e.message));
   }, [id]);
+  useEffect(() => { if (focusComment) setPanel("comments"); }, [focusComment]);
+  /** Open comments, quoting whatever is selected in the editor or the preview. */
+  const openCommentsPanel = () => {
+    if (panel === "comments") { setPanel(null); return; }
+    const el = ref.current;
+    const fromEditor = el && document.activeElement === el && el.selectionStart !== el.selectionEnd ? el.value.slice(el.selectionStart, el.selectionEnd) : "";
+    setQuote((fromEditor || window.getSelection()?.toString() || "").trim().slice(0, 1000));
+    setPanel("comments");
+  };
   useEffect(() => localStorage.setItem("racky.editorMode", mode), [mode]);
   // The sidebar shows this notebook's page tree with this page highlighted.
   useEffect(() => {
@@ -51,7 +65,6 @@ export function NotePage() {
   }, [note?.id, note?.notebookId]);
 
   // [[Page#Heading]] links land on the heading.
-  const [params] = useSearchParams();
   const jump = params.get("h");
   useEffect(() => {
     if (!note || !jump) return;
@@ -131,6 +144,9 @@ export function NotePage() {
           {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
           {!readOnly && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
           <ExportMenu note={note} title={title} content={content} />
+          <button className={`icon-btn badge-btn ${panel === "comments" ? "on" : ""}`} title="Comments (select text first to comment on it)" onMouseDown={(e) => e.preventDefault()} onClick={openCommentsPanel}>
+            <Icon name="chat" />{openComments > 0 && <span className="badge">{openComments}</span>}
+          </button>
           <button className={`icon-btn ${panel === "history" ? "on" : ""}`} title="History" onClick={() => setPanel(panel === "history" ? null : "history")}><Icon name="history" /></button>
           <button className={`icon-btn ${panel === "details" ? "on" : ""}`} title="Details" onClick={() => setPanel(panel === "details" ? null : "details")}><Icon name="more" /></button>
         </div>
@@ -186,6 +202,7 @@ export function NotePage() {
         </article>
       </div>
       {panel === "details" && <DetailsPanel note={note} readOnly={readOnly} onPatch={patch} onDeleted={() => nav(nb ? `/nb/${nb.slug}` : "/")} />}
+      {panel === "comments" && <CommentsPanel noteId={note.id} notebookId={note.notebookId} quote={quote} focus={focusComment} onCount={setOpenComments} />}
       {panel === "history" && (
         <HistoryPanel
           note={note}

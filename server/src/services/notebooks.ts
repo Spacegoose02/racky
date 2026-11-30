@@ -83,9 +83,13 @@ export function requireNotebook(ctx: Ctx, actor: Actor | null, idOrSlug: string,
   return { nb, role };
 }
 
-function uniqueSlug(ctx: Ctx, wanted: string, exceptId?: string): string {
-  const base = slugify(wanted);
-  if (isReservedSlug(base)) throw badRequest(`"${base}" is a reserved name`);
+function uniqueSlug(ctx: Ctx, wanted: string, exceptId?: string, fromTitle = false): string {
+  let base = slugify(wanted);
+  if (isReservedSlug(base)) {
+    // A notebook called "Inbox" or "Daily" is fine; its address just can't be one of Racky's own pages.
+    if (!fromTitle) throw badRequest(`"${base}" is a reserved name`);
+    base = `${base}-notes`;
+  }
   let slug = base;
   for (let i = 2; ; i++) {
     const hit = ctx.db.prepare("SELECT id FROM notebooks WHERE slug = ?").get(slug) as { id: string } | undefined;
@@ -105,7 +109,7 @@ export function createNotebook(ctx: Ctx, actor: Actor, input: z.infer<typeof Not
   if (actor.scope === "read") throw forbidden("token is read-only");
   const id = newId();
   const ts = now();
-  const slug = uniqueSlug(ctx, input.slug ?? input.title);
+  const slug = uniqueSlug(ctx, input.slug ?? input.title, undefined, input.slug === undefined);
   ctx.db
     .prepare(
       `INSERT INTO notebooks (id, owner_id, slug, title, description, visibility, created_at, updated_at, seq)

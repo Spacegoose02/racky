@@ -27,6 +27,7 @@ import * as LK from "./services/links.js";
 import * as ON from "./services/onenote.js";
 import * as S from "./services/search.js";
 import * as T from "./services/templates.js";
+import * as CM from "./services/comments.js";
 
 export { VERSION };
 
@@ -371,6 +372,20 @@ export function createApp(ctx: Ctx) {
     S.deleteSaved(ctx, actor(c), c.req.param("id"));
     return c.body(null, 204);
   });
+
+  // Comments, @mentions and the inbox
+  api.get("/notes/:id/comments", (c) => c.json({ comments: CM.listComments(ctx, actor(c), c.req.param("id")) }));
+  api.post("/notes/:id/comments", async (c) => c.json(CM.addComment(ctx, actor(c), c.req.param("id"), await json(c.req.raw, CM.CommentInput)), 201));
+  api.patch("/comments/:id", async (c) => c.json(CM.updateComment(ctx, actor(c), c.req.param("id"), await json(c.req.raw, CM.CommentUpdate))));
+  api.delete("/comments/:id", (c) => {
+    CM.deleteComment(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.get("/notifications", (c) =>
+    c.json(CM.listNotifications(ctx, actor(c), { unread: c.req.query("unread") === "1" || c.req.query("unread") === "true", limit: Number(c.req.query("limit") ?? 50) })),
+  );
+  api.get("/notifications/count", (c) => c.json({ unread: CM.unreadCount(ctx, actor(c)) }));
+  api.post("/notifications/read", async (c) => c.json(CM.markRead(ctx, actor(c), await json(c.req.raw, CM.MarkRead))));
 
   // Templates, daily notes and personal preferences
   api.get("/templates", (c) => c.json({ templates: T.listTemplates(ctx, actor(c)) }));

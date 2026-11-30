@@ -251,6 +251,34 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, key)
   );
   `,
+  // 10: comments on notes (threaded one level), @mentions and an inbox of notifications
+  `
+  CREATE TABLE note_comments (
+    id TEXT PRIMARY KEY,
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    parent_id TEXT REFERENCES note_comments(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    quote TEXT,                -- the bit of the note it is about, if any
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT,
+    resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL
+  );
+  CREATE INDEX note_comments_note ON note_comments(note_id, created_at);
+  CREATE TABLE notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,        -- mention | comment | reply
+    note_id TEXT REFERENCES notes(id) ON DELETE CASCADE,
+    comment_id TEXT REFERENCES note_comments(id) ON DELETE CASCADE,
+    actor_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    excerpt TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    read_at TEXT
+  );
+  CREATE INDEX notifications_user ON notifications(user_id, created_at);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

@@ -109,7 +109,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `note_revisions`, `note_tags` (parsed from `#tags` in content, nested `#a/b`),
 `attachments`, `notes_fts`, `note_shares` (direct note sharing), `note_links` (id links) and
 `note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts),
-`saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`).
+`saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`),
+`note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -228,7 +229,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    `web/src/query.ts` mirrors it offline; saved searches in the sidebar and Ctrl+K).
 4. **Writing**: templates and a daily note (done: `services/templates.ts`; `#template` notes with `{{date}}`-style
    placeholders, "From template" on notebook pages and in Ctrl+K, `/today` and `/daily/<date>` with day navigation,
-   Settings > Daily notes, MCP `daily_note`); comments and @mentions on notes (next); block editor with a `/` menu
+   Settings > Daily notes, MCP `daily_note`); comments and @mentions (done: `services/comments.ts`,
+   `note_comments` + `notifications` tables, comments side panel with quotes and resolve, `@` suggestions in every
+   editor, `/inbox` with an unread badge, MCP `list_comments`/`add_comment`); block editor with a `/` menu (next)
    (callouts, toggles, embeds, columns) on top of markdown.
 5. **Knowledge base**: graph view of links; search inside attachments (PDF text, OCR for images);
    versioned doc sites for setup guides (theme, custom domain, table of contents).

@@ -10,8 +10,9 @@ import { SignIn } from "./pages/SignIn";
 import { PublicPage } from "./pages/PublicPages";
 import { GoPage, KnowledgePage } from "./pages/KnowledgePage";
 import { DailyPage } from "./pages/DailyPage";
+import { InboxPage } from "./pages/InboxPage";
 
-const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily"];
+const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
 
 function Routed() {
@@ -40,6 +41,7 @@ function Routed() {
         <Route path="kb" element={<KnowledgePage />} />
         <Route path="go" element={<GoPage />} />
         <Route path="today" element={<DailyPage />} />
+        <Route path="inbox" element={<InboxPage />} />
         <Route path="daily/:date" element={<DailyPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="trash" element={<StreamPage trash />} />

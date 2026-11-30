@@ -25,6 +25,17 @@ export interface Note {
   parentId?: string | null; position?: number | null;
   /** From GET /notes/:id: the pages above it, top first. */
   ancestors?: { id: string; title: string; slug: string }[];
+  /** From GET /notes/:id: comment threads not yet resolved. */
+  openComments?: number;
+}
+export interface PersonRef { id: string; username: string; displayName: string | null }
+export interface Comment {
+  id: string; noteId: string; parentId: string | null; body: string; quote: string | null; author: PersonRef | null;
+  createdAt: string; updatedAt: string; resolvedAt: string | null; resolvedBy: PersonRef | null; canEdit: boolean; canDelete: boolean;
+}
+export interface Notice {
+  id: string; kind: "mention" | "comment" | "reply"; noteId: string | null; noteTitle: string | null; commentId: string | null;
+  actor: PersonRef | null; excerpt: string; createdAt: string; readAt: string | null;
 }
 export interface SavedSearch { id: string; name: string; query: string; position: number | null; createdAt: string }
 export interface Template extends Note { templateName: string | null }
@@ -149,6 +160,13 @@ const net = {
 
   search: (q: string, notebook?: string) => request<{ results: Note[] }>("GET", "/search" + qs({ q, notebook })).then((r) => r.results),
   tags: () => request<{ tags: { tag: string; count: number }[] }>("GET", "/tags").then((r) => r.tags),
+  comments: (noteId: string) => request<{ comments: Comment[] }>("GET", `/notes/${noteId}/comments`).then((r) => r.comments),
+  addComment: (noteId: string, b: { body: string; parentId?: string | null; quote?: string | null }) => request<Comment>("POST", `/notes/${noteId}/comments`, b),
+  updateComment: (id: string, b: { body?: string; resolved?: boolean }) => request<Comment>("PATCH", `/comments/${id}`, b),
+  deleteComment: (id: string) => request<void>("DELETE", `/comments/${id}`),
+  notifications: (unread?: boolean) => request<{ notifications: Notice[]; unread: number }>("GET", "/notifications" + qs({ unread: unread ? 1 : undefined })),
+  unreadCount: () => request<{ unread: number }>("GET", "/notifications/count").then((r) => r.unread),
+  markRead: (b: { ids?: string[]; all?: boolean }) => request<{ unread: number }>("POST", "/notifications/read", b).then((r) => r.unread),
   savedSearches: () => request<{ searches: SavedSearch[] }>("GET", "/searches").then((r) => r.searches),
   saveSearch: (b: { name: string; query: string; position?: number | null }) => request<SavedSearch>("POST", "/searches", b),
   updateSavedSearch: (id: string, b: Partial<{ name: string; query: string; position: number | null }>) => request<SavedSearch>("PATCH", `/searches/${id}`, b),

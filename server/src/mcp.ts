@@ -7,6 +7,7 @@ import * as LK from "./services/links.js";
 import * as N from "./services/notes.js";
 import * as RB from "./services/raccboard.js";
 import * as T from "./services/templates.js";
+import * as CM from "./services/comments.js";
 import { VERSION } from "./version.js";
 
 const INSTRUCTIONS = `Racky is the user's self-hosted notebook and knowledge base.
@@ -116,6 +117,39 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
         linksTo: r.outgoing.map((l) => (l.note ? { title: l.note.title, path: path(l.note), id: l.note.id } : { title: l.title, missing: true })),
         linkedFrom: r.backlinks.map((b) => ({ title: b.title, path: path(b), id: b.id })),
       });
+    },
+  );
+
+  server.registerTool(
+    "list_comments",
+    {
+      title: "Comments on a note",
+      description: "The comments on a note, oldest first, with replies (parentId) and whether each thread is resolved. Accepts an id or notebook/slug.",
+      inputSchema: { note: z.string().describe("Note id or notebook/slug") },
+      annotations: readOnly,
+    },
+    async ({ note }) => {
+      const list = CM.listComments(ctx, actor, N.resolveNoteRef(ctx, actor, note));
+      return text(list.map((c) => ({ id: c.id, parentId: c.parentId, author: c.author?.username, body: c.body, quote: c.quote, createdAt: c.createdAt, resolved: !!c.resolvedAt })));
+    },
+  );
+
+  server.registerTool(
+    "add_comment",
+    {
+      title: "Comment on a note",
+      description: "Add a comment to a note, or reply to one (parentId). Use @username to notify someone. Comments are for discussion; change the note itself with update_note.",
+      inputSchema: {
+        note: z.string().describe("Note id or notebook/slug"),
+        body: z.string().min(1),
+        parentId: z.string().optional(),
+        quote: z.string().max(1000).optional().describe("The part of the note the comment is about"),
+      },
+      annotations: { readOnlyHint: false, openWorldHint: false },
+    },
+    async ({ note, body, parentId, quote }) => {
+      const c = CM.addComment(ctx, actor, N.resolveNoteRef(ctx, actor, note), { body, parentId, quote });
+      return text({ id: c.id, parentId: c.parentId, createdAt: c.createdAt });
     },
   );
 

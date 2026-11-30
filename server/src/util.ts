@@ -31,7 +31,7 @@ export function slugify(input: string): string {
 // Top-level web routes; notebooks can't use these as their URL.
 const RESERVED_SLUGS = new Set([
   "api", "assets", "login", "logout", "admin", "settings", "p", "static", "health", "mcp",
-  "n", "nb", "new", "search", "trash", "tags", "tag", "timeline", "kb", "go", "today", "daily", "favicon-ico", "racky-png", "robots-txt",
+  "n", "nb", "new", "search", "trash", "tags", "tag", "timeline", "kb", "go", "today", "daily", "inbox", "favicon-ico", "racky-png", "robots-txt",
 ]);
 export const isReservedSlug = (s: string) => RESERVED_SLUGS.has(s);
 

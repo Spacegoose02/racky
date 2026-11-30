@@ -114,6 +114,24 @@ Filters: `#tag` / `tag:x`, `-#tag`, `notebook:slug` (or `nb:`, title works too),
 `in:trash`, `sort:updated|created|title|relevance`. A query of only filters lists matching notes, newest first.
 `query.unknown` lists anything that looked like a filter but wasn't one.
 
+## Comments, mentions and the inbox
+Anyone who can read a note can comment on it (viewers too, not read-only tokens). Replies are one level deep
+(replying to a reply joins its thread). You edit your own comments; the note's owner and editors can delete any
+and resolve threads (the thread's author can resolve it too). A reply reopens a resolved thread.
+`@username` in a comment, or newly written into a note, notifies that person if they can read the note.
+A new comment notifies the note's author; a reply notifies the people in that thread.
+
+| GET | `/notes/:id/comments` | `{ comments: [{ id, parentId, body, quote, author, createdAt, updatedAt, resolvedAt, resolvedBy, canEdit, canDelete }] }` |
+|---|---|---|
+| POST | `/notes/:id/comments` | `{ body, parentId?, quote? }` (`quote`: the bit of the note it's about) |
+| PATCH | `/comments/:id` | `{ body? , resolved? }` |
+| DELETE | `/comments/:id` | deletes it and its replies |
+| GET | `/notifications?unread=1&limit=50` | `{ notifications: [{ id, kind: mention\|comment\|reply, noteId, noteTitle, commentId, actor, excerpt, createdAt, readAt }], unread }` |
+| GET | `/notifications/count` | `{ unread }` |
+| POST | `/notifications/read` | `{ ids: [...] }` or `{ all: true }` → `{ unread }` |
+
+`GET /notes/:id` also returns `openComments` (unresolved threads). MCP has `list_comments` and `add_comment`.
+
 ## Templates and daily notes
 A template is any note tagged `#template` or `#template/<name>`. Using it copies the content with the template tags
 taken out and these filled in: `{{date}} {{time}} {{datetime}} {{weekday}} {{day}} {{month}} {{year}} {{week}}

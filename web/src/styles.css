@@ -482,3 +482,35 @@ label.stack { display: grid; gap: 6px; }
 .daily-empty { text-align: center; padding: 40px 0; }
 .template-pick { display: grid; gap: 6px; max-height: 50vh; overflow: auto; }
 .template-pick button { text-align: left; }
+
+/* Comments, mentions and the inbox (v0.9.0) */
+.badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-text); font-size: 0.72rem; font-weight: 700; line-height: 1; }
+.badge-btn { position: relative; }
+.badge-btn .badge { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; font-size: 0.66rem; }
+.comments-panel { gap: 12px; }
+.comment-thread { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); padding: 8px 10px; display: grid; gap: 8px; }
+.comment-thread.resolved { opacity: 0.7; }
+.comment { display: grid; gap: 4px; border-radius: 8px; transition: background 0.4s; }
+.comment.reply { margin-left: 14px; padding-left: 10px; border-left: 2px solid var(--border); }
+.comment.focus { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.comment-head { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; }
+.comment-head .icon-btn { padding: 2px; }
+.comment-head .grow { flex: 1; }
+.avatar { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-text); font-size: 0.72rem; font-weight: 700; flex: none; }
+.comment-body { font-size: 0.92rem; }
+.comment-body > :first-child { margin-top: 0; }
+.comment-body > :last-child { margin-bottom: 0; }
+.comment-quote, .comment-quote-inline { border-left: 3px solid var(--accent); padding: 2px 8px; margin: 0; color: var(--muted); font-size: 0.85rem; font-style: italic; white-space: pre-wrap; }
+.comment-quote { display: flex; align-items: flex-start; gap: 6px; }
+.comment-quote span { flex: 1; }
+.comment-box { position: relative; display: grid; gap: 6px; }
+.comment-box textarea { width: 100%; resize: vertical; min-height: 34px; font-size: 0.9rem; }
+.comment-box.small textarea { font-size: 0.85rem; }
+.comment-box .row { align-items: center; justify-content: flex-end; }
+.comment-box .wiki-suggest { left: 0; bottom: auto; top: calc(100% - 30px); min-width: 220px; }
+.inbox { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.inbox a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); }
+.inbox a:hover { text-decoration: none; border-color: var(--accent); }
+.inbox li.unread a { border-left: 4px solid var(--accent); }
+.inbox li:not(.unread) a { opacity: 0.75; }
+.inbox-main { flex: 1; min-width: 0; display: grid; gap: 2px; }
