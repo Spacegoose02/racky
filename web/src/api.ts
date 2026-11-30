@@ -18,6 +18,18 @@ export interface Revision { version: number; title: string; content?: string; si
 export interface Attachment { id: string; noteId: string | null; filename: string; mime: string; size: number; url: string; createdAt: string }
 export interface Token { id: string; name: string; prefix: string; scope: "read" | "write"; createdAt: string; lastUsedAt: string | null; revokedAt: string | null; token?: string }
 
+export interface Source {
+  id: string; notebookId: string; kind: "github" | "forgejo"; url: string; repo: string; ref: string | null; paths: string[];
+  hasToken: boolean; intervalHours: number; lastSyncAt: string | null; lastStatus: string | null; lastError: string | null; createdAt: string;
+}
+export interface SyncResult { ref: string; docs: number; created: number; updated: number; unchanged: number; removed: number; files: number }
+export interface ImportResult { created: number; updated: number; attachments: number; notes: number }
+export interface RbCard {
+  cardId: string; title: string; url: string | null; live: boolean; gone?: boolean; list?: string | null;
+  completed?: boolean; archived?: boolean; dueDate?: string | null; checklist?: { done: number; total: number } | null;
+}
+export interface RbSearchCard { id: string; title: string; list_name?: string; board_name?: string; url: string }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
 }
@@ -96,6 +108,40 @@ export const api = {
   tokens: () => request<{ tokens: Token[] }>("GET", "/tokens").then((r) => r.tokens),
   createToken: (name: string, scope: "read" | "write") => request<Token>("POST", "/tokens", { name, scope }),
   revokeToken: (id: string) => request<void>("DELETE", `/tokens/${id}`),
+
+  /** Download a notebook as a zip. With cookies the browser streams it; with a token we fetch it first. */
+  downloadExport: async (notebookId: string) => {
+    const url = apiUrl(`/api/notebooks/${notebookId}/export`);
+    if (!auth.token) { location.href = url; return; }
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${auth.token}` } });
+    if (!res.ok) throw new ApiError(res.status, "error", `export failed (${res.status})`);
+    const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "notebook.zip";
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await res.blob()), download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  },
+  importInto: (notebookId: string, file: File) =>
+    request<ImportResult>("POST", `/notebooks/${notebookId}/import` + qs({ filename: file.name }), undefined, {
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+
+  sources: () => request<{ sources: Source[] }>("GET", "/sources").then((r) => r.sources),
+  createSource: (b: { url: string; notebookId: string; ref?: string; paths?: string[]; token?: string; intervalHours?: number }) =>
+    request<Source>("POST", "/sources", b),
+  deleteSource: (id: string) => request<void>("DELETE", `/sources/${id}`),
+  syncSource: (id: string) => request<SyncResult & { source: Source }>("POST", `/sources/${id}/sync`),
+
+  raccboard: () => request<{ connected: boolean; url?: string; since?: string }>("GET", "/raccboard"),
+  connectRaccboard: (url: string, token: string) => request<{ connected: boolean; url: string; boards: number }>("PUT", "/raccboard", { url, token }),
+  disconnectRaccboard: () => request<void>("DELETE", "/raccboard"),
+  rbBoards: () => request<{ boards: { id: string; name: string }[] }>("GET", "/raccboard/boards").then((r) => r.boards),
+  rbLists: (boardId: string) => request<{ lists: { id: string; name: string }[] }>("GET", `/raccboard/boards/${encodeURIComponent(boardId)}`).then((r) => r.lists),
+  rbSearch: (q: string) => request<{ cards: RbSearchCard[] }>("GET", "/raccboard/search" + qs({ q })).then((r) => r.cards),
+  noteCards: (noteId: string) => request<{ cards: RbCard[] }>("GET", `/notes/${noteId}/cards`).then((r) => r.cards),
+  linkCard: (noteId: string, b: { cardId: string } | { listId: string; title?: string }) =>
+    request<{ cards: RbCard[] }>("POST", `/notes/${noteId}/cards`, b).then((r) => r.cards),
+  unlinkCard: (noteId: string, cardId: string) => request<void>("DELETE", `/notes/${noteId}/cards/${encodeURIComponent(cardId)}`),
 
   publicNotebook: (slug: string) => request<{ notebook: Notebook; notes: Note[] }>("GET", `/public/${encodeURIComponent(slug)}`),
   publicNote: (nb: string, note: string) =>

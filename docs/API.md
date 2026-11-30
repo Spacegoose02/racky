@@ -76,6 +76,34 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/png" \
 | GET | `/tags` | `[{ tag, count }]` |
 | GET | `/sync?since=0&limit=500` | `{ notebooks, notes, cursor, more }`, see Handoff.md |
 
+## Import and export
+| GET | `/notebooks/:id/export` | zip: `notebook.json`, `notes/<slug>.md` (front matter), `attachments/<id>/<file>` |
+|---|---|---|
+| POST | `/notebooks/:id/import?filename=x.zip` | raw body: a `.zip`, `.md` or `.txt`. Zips of markdown, Obsidian vaults and OneNote exports converted to markdown. Linked images and files become attachments, `[[wiki links]]` become links, notes with the same slug are updated. `{ notes, created, updated, attachments }` |
+
+## Repo docs (GitHub / Forgejo)
+Each source copies matching markdown files from one repo into one notebook, every `intervalHours` (default 6, 0 = only by hand).
+| GET | `/sources` | your sources (tokens are never returned, `hasToken` instead) |
+|---|---|---|
+| POST | `/sources` | `{ url, notebookId, ref?, paths?: ["README.md","docs/**"], token?, intervalHours? }` |
+| PATCH | `/sources/:id` | any of the above |
+| DELETE | `/sources/:id` | stops syncing; the notes stay |
+| POST | `/sources/:id/sync` | sync now: `{ ref, docs, created, updated, unchanged, removed, files, source }` |
+
+Links between docs point at the synced notes, images come along as attachments, other relative links point at the repo.
+README becomes the pinned first page. Files removed from the repo go to the trash.
+
+## Raccboard
+Per user: connect with a Raccboard API token (`rb_...`, made in Raccboard settings).
+| GET | `/raccboard` | `{ connected, url? }` |
+|---|---|---|
+| PUT | `/raccboard` | `{ url, token }`: checks the token, then saves it |
+| DELETE | `/raccboard` | disconnect |
+| GET | `/raccboard/boards`, `/raccboard/boards/:id`, `/raccboard/search?q=` | boards, a board's lists, card search |
+| GET | `/notes/:id/cards` | linked cards with live `list`, `completed`, `dueDate`, `checklist {done,total}` (`live:false` if Raccboard can't be reached) |
+| POST | `/notes/:id/cards` | `{ cardId }` to link a card, or `{ listId, title? }` to create one. The card's description gets a `📝 Racky: [note](url)` line |
+| DELETE | `/notes/:id/cards/:cardId` | unlink and remove that line from the card |
+
 ## Admin
 | POST | `/admin/backup` | writes a DB snapshot to `/data/backups` |
 |---|---|---|

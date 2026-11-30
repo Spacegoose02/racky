@@ -133,6 +133,49 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX sessions_user ON sessions(user_id);
   `,
+  /* 3: repo doc sources (GitHub / Forgejo) */ `
+  CREATE TABLE sources (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,              -- github | forgejo
+    base_url TEXT NOT NULL,          -- https://github.com or https://git.sgiu.net
+    repo TEXT NOT NULL,              -- owner/name
+    ref TEXT,                        -- branch/tag; null = default branch
+    paths TEXT NOT NULL,             -- JSON array of globs
+    token TEXT,
+    interval_hours REAL NOT NULL DEFAULT 6,
+    last_sync_at TEXT,
+    last_status TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE source_files (
+    source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    sha TEXT NOT NULL,
+    note_id TEXT,
+    attachment_id TEXT,
+    PRIMARY KEY (source_id, path)
+  );
+  `,
+  /* 4: Raccboard connection + note <-> card links */ `
+  CREATE TABLE raccboard_accounts (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    base_url TEXT NOT NULL,
+    token TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE raccboard_links (
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    card_id TEXT NOT NULL,
+    board_id TEXT,
+    card_title TEXT NOT NULL DEFAULT '',
+    created_by TEXT REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (note_id, card_id)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

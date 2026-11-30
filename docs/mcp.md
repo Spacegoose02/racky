@@ -35,6 +35,8 @@ login (requests carry a Bearer token, see deploy-unraid.md).
 | `create_note`, `update_note` | |
 | `append_note` | add to the end (logs, decisions); safe with other writers |
 | `list_tags`, `note_history` | |
+| `raccboard_cards` | search Raccboard cards, or list a note's linked cards with live status |
+| `raccboard_link` | link a note to a card, or create a card in a list from a note |
 
 Every write is a new version in the note's history, marked as coming from `mcp`.
 Writes are last-write-wins; pass `base_version` and check `conflict` in the result.

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, auth, timeAgo, type Token } from "../api";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
+import { Integrations } from "../components/Integrations";
 
 export function SettingsPage() {
   const { me, via, toast } = useStore();
@@ -86,6 +87,8 @@ export function SettingsPage() {
         <pre className="code-snippet">{`curl -H "Authorization: Bearer $TOKEN" ${origin}/api/notebooks/<project>/files/agents-md > AGENTS.md
 curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}/api/notebooks/<project>/files/agents-md`}</pre>
       </section>
+
+      <Integrations />
 
       <section className="card pad">
         <h2>Keyboard shortcuts</h2>

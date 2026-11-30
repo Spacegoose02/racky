@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Notebook, type Visibility } from "../api";
+import { Icon } from "./Icon";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -13,6 +14,19 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
   const [visibility, setVisibility] = useState<Visibility>(notebook?.visibility ?? "private");
   const [busy, setBusy] = useState(false);
   const origin = location.origin;
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const doImport = async (file: File | undefined) => {
+    if (!notebook || !file) return;
+    setBusy(true);
+    try {
+      const r = await api.importInto(notebook.id, file);
+      toast(`Imported ${r.notes} notes (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
+      await refresh();
+      onClose();
+      nav(`/nb/${notebook.slug}`);
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
 
   const save = async () => {
     if (!title.trim()) return;
@@ -54,6 +68,16 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
             <option value="public">Public: anyone with the link (good for setup guides)</option>
           </select>
         </label>
+        {notebook && (
+          <div className="transfer">
+            <span className="muted small">Markdown files, a zip of them, an Obsidian vault, or a OneNote export converted to Markdown.</span>
+            <div className="row">
+              <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Import</button>
+              <button className="btn small" onClick={() => api.downloadExport(notebook.id).catch((e) => toast((e as Error).message))}><Icon name="download" size={14} /> Export zip</button>
+            </div>
+            <input ref={fileRef} type="file" hidden accept=".zip,.md,.markdown,.txt" onChange={(e) => doImport(e.target.files?.[0])} />
+          </div>
+        )}
         <div className="modal-actions">
           {notebook && <button className="btn danger" onClick={remove}>Delete</button>}
           <span className="grow" />

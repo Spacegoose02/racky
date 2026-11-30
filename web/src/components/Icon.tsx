@@ -21,6 +21,9 @@ const paths: Record<string, string> = {
   back: "M19 12H5M12 19l-7-7 7-7",
   restore: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5",
   download: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
+  upload: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12",
+  board: "M3 3h18v18H3zM9 3v18M15 3v12",
+  refresh: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
   key: "M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zM15.5 7.5l3 3L22 7l-3-3",
 };
 

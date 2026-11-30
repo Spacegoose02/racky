@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RaccboardCards } from "../components/RaccboardCards";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, formatBytes, timeAgo, type Attachment, type Note, type Revision } from "../api";
 import { useStore } from "../store";
@@ -189,6 +190,8 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
       )}
       <p className="muted small">Version {note.version} · edited {timeAgo(note.updatedAt)}<br />Created {new Date(note.createdAt).toLocaleString()}</p>
       {note.tags.length > 0 && <div className="tag-list">{note.tags.map((t) => <Link key={t} to={`/?tag=${encodeURIComponent(t)}`} className="tag">#{t}</Link>)}</div>}
+
+      <RaccboardCards noteId={note.id} readOnly={readOnly} />
 
       <h3>Attachments</h3>
       {files.length === 0 && <p className="muted small">None. Paste or drop files into the editor.</p>}

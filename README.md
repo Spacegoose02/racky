@@ -4,8 +4,12 @@ Self-hosted notebook, memos and knowledge base. Markdown notes with tags, histor
 full-text search, attachments up to 1 GB, public pages for setup guides, offline sync
 for desktop and Android apps, and API access for AI agents.
 
+Integrations: keep a repo's README and docs from GitHub or Forgejo in a notebook, import
+Markdown, Obsidian or OneNote (exported to Markdown) zips, export notebooks as zips, and link
+notes to Raccboard cards both ways.
+
 - **Run it on Unraid:** one command, see [docs/deploy-unraid.md](docs/deploy-unraid.md)
-- **API:** [docs/API.md](docs/API.md)
+- **API:** [docs/API.md](docs/API.md) · **AI agents (MCP):** [docs/mcp.md](docs/mcp.md)
 - **Developers and agents:** [Handoff.md](Handoff.md)
 
 ```bash

@@ -46,7 +46,10 @@ server/            Node API server
   src/auth.ts      token / proxy-header / dev identity
   src/app.ts       all HTTP routes
   src/services/    business logic, shared by routes, CLI and the MCP server
-  src/mcp.ts       MCP server (/mcp): 12 tools over services, one server per request
+  src/services/sources.ts    GitHub/Forgejo repo docs -> notebook sync (scheduled)
+  src/services/transfer.ts   notebook zip export, markdown/zip/Obsidian/OneNote import
+  src/services/raccboard.ts  Raccboard card links (both ways)
+  src/mcp.ts       MCP server (/mcp): 14 tools over services, one server per request
   src/backup.ts    scheduled SQLite snapshots
   src/cli.ts       `racky create-token`, `racky backup`
   test/            vitest API tests (run against an in-memory app)
@@ -116,6 +119,15 @@ Known gap: if a user loses access to a shared notebook, devices are not told to 
 
 ## Status
 
+Done (integrations, v0.3.0):
+- Repo docs: GitHub and Forgejo sources (Settings > Docs from GitHub and Forgejo). Copies README + docs/** into a notebook,
+  rewrites links between docs, uploads images, pins README, trashes removed files, re-syncs every 6 hours (unchanged files skipped by sha)
+- Import into a notebook: .md, .txt, or a zip (markdown folders, Obsidian vaults with [[wiki links]], OneNote exports converted
+  to markdown). Export a notebook as a zip of markdown + attachments. Both in the notebook settings dialog
+- Raccboard: per-user rb_ token. Link a note to a card or create a card from a note; the card gets a "📝 Racky:" link back,
+  the note shows the card's list, due date and checklist. MCP tools raccboard_cards and raccboard_link
+- Tested with fake GitHub/Raccboard servers (unit tests + headless Chrome). Not tested against the real services yet
+
 Done (MCP + agent files):
 - `/mcp` Streamable HTTP (stateless, JSON responses), Bearer/session auth, read-only tokens enforced
 - Tools: get_project_context, list/create notebooks, search, list, read, write (upsert by slug), create, update, append, tags, history
@@ -172,9 +184,9 @@ Known rough edges in the web app:
 2. ~~Web app~~ done.
 3. **Sharing**: endpoints for `notebook_members`, share with users, public page theme for setup guides.
 4. ~~MCP server~~ done.
-5. **Export**: notebook to zip of markdown + attachments; full restore guide.
+5. ~~Export~~ done (zip per notebook). Still to do: a full restore guide.
 6. **Tauri 2 apps**: Windows, Linux, Android with local SQLite cache and the sync protocol above.
-7. **Integrations**: pull docs from GitHub/Forgejo repos, Raccboard, OneNote import.
+7. ~~Integrations~~ done. Later: direct OneNote import through Microsoft Graph, Raccboard webhooks for instant status.
 8. **Knowledge base** built from notebooks.
 
 ## Open questions for the owner

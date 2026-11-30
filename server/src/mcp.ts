@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Actor, Ctx } from "./services/context.js";
 import * as NB from "./services/notebooks.js";
 import * as N from "./services/notes.js";
+import * as RB from "./services/raccboard.js";
 import { VERSION } from "./version.js";
 
 const INSTRUCTIONS = `Racky is the user's self-hosted notebook and knowledge base.
@@ -35,7 +36,7 @@ function nbSlugOf(ctx: Ctx, actor: Actor, notebookId: string) {
 }
 
 /** Builds an MCP server bound to one signed-in user (or API token). */
-export function buildMcpServer(ctx: Ctx, actor: Actor) {
+export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhost") {
   const server = new McpServer({ name: "racky", version: VERSION }, { instructions: INSTRUCTIONS });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -225,12 +226,43 @@ export function buildMcpServer(ctx: Ctx, actor: Actor) {
     },
   );
 
+  server.registerTool(
+    "raccboard_cards",
+    {
+      title: "Raccboard: find cards or a note's cards",
+      description:
+        "With query: search the user's Raccboard (kanban) cards. With note: the Raccboard cards linked to that note, with live list, due date and checklist progress. Needs Raccboard connected in Racky Settings.",
+      inputSchema: { query: z.string().optional(), note: z.string().optional().describe("Note id or notebook/slug") },
+      annotations: readOnly,
+    },
+    async ({ query, note }) => {
+      if (note) return text(await RB.linkedCards(ctx, actor, N.resolveNoteRef(ctx, actor, note)));
+      return text(await RB.searchCards(ctx, actor, query ?? ""));
+    },
+  );
+  server.registerTool(
+    "raccboard_link",
+    {
+      title: "Raccboard: link a note to a card",
+      description:
+        "Link a note to an existing Raccboard card (cardId), or create a new card in a list (listId, optional title) linked to the note. The card's description gets a link back to the note.",
+      inputSchema: { note: z.string(), cardId: z.string().optional(), listId: z.string().optional(), title: z.string().optional() },
+      annotations: write,
+    },
+    async ({ note, cardId, listId, title }) => {
+      const id = N.resolveNoteRef(ctx, actor, note);
+      const input = cardId ? { cardId } : listId ? { listId, title } : null;
+      if (!input) return { content: [{ type: "text" as const, text: "pass cardId or listId" }], isError: true };
+      return text(await RB.linkCard(ctx, actor, id, input, origin));
+    },
+  );
+
   return server;
 }
 
 /** Stateless Streamable HTTP endpoint: one MCP server per request, bound to the caller. */
 export async function handleMcp(ctx: Ctx, actor: Actor, req: Request): Promise<Response> {
-  const server = buildMcpServer(ctx, actor);
+  const server = buildMcpServer(ctx, actor, new URL(req.url).origin);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   try {

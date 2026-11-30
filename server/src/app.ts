@@ -16,6 +16,9 @@ import { publicNotebook, publicNoteBySlug } from "./services/publicPages.js";
 import { runBackup } from "./backup.js";
 import { VERSION } from "./version.js";
 import { handleMcp } from "./mcp.js";
+import * as SRC from "./services/sources.js";
+import * as RB from "./services/raccboard.js";
+import { exportNotebook, importIntoNotebook } from "./services/transfer.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { SESSION_COOKIE, checkLogin, createSession, endSession } from "./services/sessions.js";
 
@@ -134,6 +137,50 @@ export function createApp(ctx: Ctx) {
   );
   api.delete("/notebooks/:id", (c) => {
     NB.deleteNotebook(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+
+  // Export / import a notebook (zip of markdown + attachments).
+  api.get("/notebooks/:id/export", (c) => {
+    const { filename, stream } = exportNotebook(ctx, actor(c), c.req.param("id"));
+    return c.body(stream, 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${filename}"` });
+  });
+  api.post("/notebooks/:id/import", async (c) => {
+    const filename = c.req.query("filename") ?? "import.zip";
+    const len = Number(c.req.header("content-length") ?? 0);
+    if (len > ctx.config.maxUploadBytes) throw new HttpError(413, "too_large", `max upload is ${ctx.config.maxUploadBytes} bytes`);
+    const data = new Uint8Array(await c.req.arrayBuffer());
+    if (data.byteLength > ctx.config.maxUploadBytes) throw new HttpError(413, "too_large", `max upload is ${ctx.config.maxUploadBytes} bytes`);
+    return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data));
+  });
+
+  // Repo doc sources (GitHub / Forgejo)
+  api.get("/sources", (c) => c.json({ sources: SRC.listSources(ctx, actor(c)) }));
+  api.post("/sources", async (c) => c.json(SRC.createSource(ctx, actor(c), await json(c.req.raw, SRC.SourceInput)), 201));
+  api.patch("/sources/:id", async (c) => c.json(SRC.updateSource(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SRC.SourceUpdate))));
+  api.delete("/sources/:id", (c) => {
+    SRC.deleteSource(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+  api.post("/sources/:id/sync", async (c) => c.json(await SRC.syncSource(ctx, actor(c), c.req.param("id"))));
+
+  // Raccboard (kanban) integration
+  const origin = (c: Context<Env>) => new URL(c.req.url).origin;
+  api.get("/raccboard", (c) => c.json(RB.status(ctx, actor(c))));
+  api.put("/raccboard", async (c) => c.json(await RB.connect(ctx, actor(c), await json(c.req.raw, RB.ConnectInput))));
+  api.delete("/raccboard", (c) => {
+    RB.disconnect(ctx, actor(c));
+    return c.body(null, 204);
+  });
+  api.get("/raccboard/boards", async (c) => c.json({ boards: await RB.boards(ctx, actor(c)) }));
+  api.get("/raccboard/boards/:id", async (c) => c.json(await RB.boardLists(ctx, actor(c), RB.parseId(c.req.param("id")))));
+  api.get("/raccboard/search", async (c) => c.json({ cards: await RB.searchCards(ctx, actor(c), c.req.query("q") ?? "") }));
+  api.get("/notes/:id/cards", async (c) => c.json({ cards: await RB.linkedCards(ctx, actor(c), c.req.param("id")) }));
+  api.post("/notes/:id/cards", async (c) =>
+    c.json({ cards: await RB.linkCard(ctx, actor(c), c.req.param("id"), await json(c.req.raw, RB.LinkInput), origin(c)) }, 201),
+  );
+  api.delete("/notes/:id/cards/:cardId", async (c) => {
+    await RB.unlinkCard(ctx, actor(c), c.req.param("id"), RB.parseId(c.req.param("cardId")), origin(c));
     return c.body(null, 204);
   });
 

@@ -4,6 +4,8 @@ import { loadConfig } from "./config.js";
 import { openDb } from "./db.js";
 import { createApp, VERSION } from "./app.js";
 import { scheduleBackups } from "./backup.js";
+import { scheduleSourceSync } from "./services/sources.js";
+import { getUser } from "./services/users.js";
 
 const config = loadConfig();
 fs.mkdirSync(config.attachmentsDir, { recursive: true });
@@ -18,6 +20,10 @@ if (!config.trustProxyHeaders && !config.devUser && !config.loginPassword)
   );
 
 scheduleBackups(ctx);
+scheduleSourceSync(ctx, (userId) => {
+  const user = getUser(ctx, userId);
+  return user ? { user, scope: "write", via: "token" } : null;
+});
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, (info) => {
   console.log(`[racky] v${VERSION} listening on :${info.port}, data in ${config.dataDir}`);
 });

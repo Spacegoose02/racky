@@ -4,6 +4,8 @@ import type { DB } from "../db.js";
 export interface Ctx {
   db: DB;
   config: Config;
+  /** Outgoing HTTP (repo integrations). Tests swap in a fake. */
+  fetch?: typeof fetch;
 }
 
 export interface User {
