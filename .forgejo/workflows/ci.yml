@@ -1,0 +1,28 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: docker
+    container: node:22-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  # Publishes git.sgiu.net/<owner>/racky:latest on pushes to main.
+  # Needs a runner that can run docker, and a REGISTRY_TOKEN secret (Forgejo access token with package write).
+  image:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: test
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.sgiu.net -u "${{ github.repository_owner }}" --password-stdin
+          docker build -t git.sgiu.net/${{ github.repository }}:latest .
+          docker push git.sgiu.net/${{ github.repository }}:latest

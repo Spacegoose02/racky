@@ -1,0 +1,149 @@
+import { z } from "zod";
+import type { Actor, Ctx } from "./context.js";
+import { nextSeq } from "../db.js";
+import { badRequest, forbidden, isReservedSlug, newId, notFound, now, slugify } from "../util.js";
+
+export interface NotebookRow {
+  id: string;
+  owner_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  visibility: "private" | "shared" | "public";
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  seq: number;
+}
+
+export type Role = "owner" | "editor" | "viewer";
+
+export const notebookView = (n: NotebookRow, role?: Role | null) => ({
+  id: n.id,
+  slug: n.slug,
+  title: n.title,
+  description: n.description,
+  visibility: n.visibility,
+  ownerId: n.owner_id,
+  createdAt: n.created_at,
+  updatedAt: n.updated_at,
+  deletedAt: n.deleted_at,
+  seq: n.seq,
+  ...(role ? { role } : {}),
+});
+
+export const NotebookCreate = z.object({
+  title: z.string().trim().min(1).max(200),
+  slug: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(5000).optional(),
+  visibility: z.enum(["private", "shared", "public"]).optional(),
+});
+export const NotebookUpdate = NotebookCreate.partial();
+
+/**
+ * SQL fragment selecting ids of notebooks the user can read: owned or shared with them.
+ * Admins do not get to read other people's private notebooks. Binds: userId, userId.
+ */
+export const READABLE_NOTEBOOKS_SQL = `
+  SELECT id FROM notebooks WHERE deleted_at IS NULL AND (
+    owner_id = ? OR id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?)
+  )`;
+export const readableBinds = (a: Actor) => [a.user.id, a.user.id];
+
+export function roleFor(ctx: Ctx, actor: Actor | null, nb: NotebookRow): Role | null {
+  if (actor) {
+    if (nb.owner_id === actor.user.id) return "owner";
+    const m = ctx.db
+      .prepare("SELECT role FROM notebook_members WHERE notebook_id = ? AND user_id = ?")
+      .get(nb.id, actor.user.id) as { role: Role } | undefined;
+    if (m) return m.role;
+  }
+  if (nb.visibility === "public") return "viewer";
+  return null;
+}
+
+function findRaw(ctx: Ctx, idOrSlug: string): NotebookRow | undefined {
+  return ctx.db
+    .prepare("SELECT * FROM notebooks WHERE (id = ? OR slug = ?) AND deleted_at IS NULL")
+    .get(idOrSlug, idOrSlug) as NotebookRow | undefined;
+}
+
+export function requireNotebook(ctx: Ctx, actor: Actor | null, idOrSlug: string, need: "read" | "write" | "owner") {
+  const nb = findRaw(ctx, idOrSlug);
+  if (!nb) throw notFound("notebook");
+  const role = roleFor(ctx, actor, nb);
+  if (!role) throw notFound("notebook"); // don't leak existence
+  if (need !== "read" && actor?.scope === "read") throw forbidden("token is read-only");
+  if (need === "write" && role === "viewer") throw forbidden("read-only access to this notebook");
+  if (need === "owner" && role !== "owner") throw forbidden("only the owner can do that");
+  return { nb, role };
+}
+
+function uniqueSlug(ctx: Ctx, wanted: string, exceptId?: string): string {
+  const base = slugify(wanted);
+  if (isReservedSlug(base)) throw badRequest(`"${base}" is a reserved name`);
+  let slug = base;
+  for (let i = 2; ; i++) {
+    const hit = ctx.db.prepare("SELECT id FROM notebooks WHERE slug = ?").get(slug) as { id: string } | undefined;
+    if (!hit || hit.id === exceptId) return slug;
+    slug = `${base}-${i}`;
+  }
+}
+
+export function listNotebooks(ctx: Ctx, actor: Actor) {
+  const rows = ctx.db
+    .prepare(`SELECT * FROM notebooks WHERE id IN (${READABLE_NOTEBOOKS_SQL}) ORDER BY title COLLATE NOCASE`)
+    .all(...readableBinds(actor)) as NotebookRow[];
+  return rows.map((r) => notebookView(r, roleFor(ctx, actor, r)));
+}
+
+export function createNotebook(ctx: Ctx, actor: Actor, input: z.infer<typeof NotebookCreate>) {
+  if (actor.scope === "read") throw forbidden("token is read-only");
+  const id = newId();
+  const ts = now();
+  const slug = uniqueSlug(ctx, input.slug ?? input.title);
+  ctx.db
+    .prepare(
+      `INSERT INTO notebooks (id, owner_id, slug, title, description, visibility, created_at, updated_at, seq)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+    )
+    .run(id, actor.user.id, slug, input.title, input.description ?? "", input.visibility ?? "private", ts, ts, nextSeq(ctx.db));
+  return getNotebook(ctx, actor, id);
+}
+
+export function getNotebook(ctx: Ctx, actor: Actor | null, idOrSlug: string) {
+  const { nb, role } = requireNotebook(ctx, actor, idOrSlug, "read");
+  return notebookView(nb, role);
+}
+
+export function updateNotebook(ctx: Ctx, actor: Actor, idOrSlug: string, patch: z.infer<typeof NotebookUpdate>) {
+  const { nb } = requireNotebook(ctx, actor, idOrSlug, "owner");
+  const slug = patch.slug !== undefined ? uniqueSlug(ctx, patch.slug, nb.id) : nb.slug;
+  ctx.db
+    .prepare(
+      `UPDATE notebooks SET slug = ?, title = ?, description = ?, visibility = ?, updated_at = ?, seq = ? WHERE id = ?`,
+    )
+    .run(
+      slug,
+      patch.title ?? nb.title,
+      patch.description ?? nb.description,
+      patch.visibility ?? nb.visibility,
+      now(),
+      nextSeq(ctx.db),
+      nb.id,
+    );
+  return getNotebook(ctx, actor, nb.id);
+}
+
+/** Soft delete: the notebook and its notes go to the trash (tombstones are synced to devices). */
+export function deleteNotebook(ctx: Ctx, actor: Actor, idOrSlug: string) {
+  const { nb } = requireNotebook(ctx, actor, idOrSlug, "owner");
+  const ts = now();
+  ctx.db.transaction(() => {
+    ctx.db.prepare("UPDATE notebooks SET deleted_at = ?, updated_at = ?, seq = ? WHERE id = ?").run(ts, ts, nextSeq(ctx.db), nb.id);
+    const notes = ctx.db.prepare("SELECT id FROM notes WHERE notebook_id = ? AND deleted_at IS NULL").all(nb.id) as { id: string }[];
+    for (const n of notes) {
+      ctx.db.prepare("UPDATE notes SET deleted_at = ?, seq = ? WHERE id = ?").run(ts, nextSeq(ctx.db), n.id);
+    }
+  })();
+}

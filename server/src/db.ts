@@ -1,0 +1,160 @@
+import Database from "better-sqlite3";
+import fs from "node:fs";
+import path from "node:path";
+
+export type DB = Database.Database;
+
+/**
+ * Ordered schema migrations. Never edit a released migration; append a new one.
+ */
+const MIGRATIONS: string[] = [
+  /* 1: initial schema */ `
+  CREATE TABLE counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+  INSERT INTO counters VALUES ('change_seq', 0);
+
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    email TEXT,
+    display_name TEXT,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    last_seen_at TEXT
+  );
+
+  CREATE TABLE api_tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    prefix TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'write',   -- 'read' | 'write'
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked_at TEXT
+  );
+
+  CREATE TABLE notebooks (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id),
+    slug TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    visibility TEXT NOT NULL DEFAULT 'private', -- private | shared | public
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    seq INTEGER NOT NULL
+  );
+  CREATE INDEX notebooks_seq ON notebooks(seq);
+
+  CREATE TABLE notebook_members (
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT 'viewer', -- viewer | editor
+    PRIMARY KEY (notebook_id, user_id)
+  );
+
+  CREATE TABLE notes (
+    id TEXT PRIMARY KEY,
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id),
+    author_id TEXT NOT NULL REFERENCES users(id),
+    slug TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    pinned INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'note',      -- note | memo | guide
+    visibility TEXT NOT NULL DEFAULT 'inherit', -- inherit | private | public
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    updated_by TEXT REFERENCES users(id),
+    deleted_at TEXT,
+    seq INTEGER NOT NULL,
+    UNIQUE (notebook_id, slug)
+  );
+  CREATE INDEX notes_notebook ON notes(notebook_id, deleted_at, pinned DESC, updated_at DESC);
+  CREATE INDEX notes_seq ON notes(seq);
+
+  CREATE TABLE note_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    edited_by TEXT REFERENCES users(id),
+    source TEXT NOT NULL DEFAULT 'api', -- api | web | sync | mcp | restore | import
+    conflict INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    UNIQUE (note_id, version)
+  );
+
+  CREATE TABLE note_tags (
+    note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (note_id, tag)
+  );
+  CREATE INDEX note_tags_tag ON note_tags(tag);
+
+  CREATE TABLE attachments (
+    id TEXT PRIMARY KEY,
+    note_id TEXT REFERENCES notes(id) ON DELETE SET NULL,
+    owner_id TEXT NOT NULL REFERENCES users(id),
+    filename TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    storage_path TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX attachments_note ON attachments(note_id);
+
+  CREATE VIRTUAL TABLE notes_fts USING fts5(
+    title, content, content='notes', content_rowid='rowid', tokenize='porter unicode61'
+  );
+  CREATE TRIGGER notes_ai AFTER INSERT ON notes BEGIN
+    INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
+  END;
+  CREATE TRIGGER notes_ad AFTER DELETE ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES ('delete', old.rowid, old.title, old.content);
+  END;
+  CREATE TRIGGER notes_au AFTER UPDATE OF title, content ON notes BEGIN
+    INSERT INTO notes_fts(notes_fts, rowid, title, content) VALUES ('delete', old.rowid, old.title, old.content);
+    INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
+  END;
+  `,
+];
+
+export function openDb(dbPath: string): DB {
+  if (dbPath !== ":memory:") fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new Database(dbPath);
+  db.pragma("journal_mode = WAL");
+  db.pragma("foreign_keys = ON");
+  db.pragma("busy_timeout = 5000");
+  db.pragma("synchronous = NORMAL");
+  migrate(db);
+  return db;
+}
+
+export function migrate(db: DB) {
+  const current = db.pragma("user_version", { simple: true }) as number;
+  for (let i = current; i < MIGRATIONS.length; i++) {
+    db.transaction(() => {
+      db.exec(MIGRATIONS[i]!);
+      db.pragma(`user_version = ${i + 1}`);
+    })();
+  }
+}
+
+export function nextSeq(db: DB): number {
+  const row = db
+    .prepare("UPDATE counters SET value = value + 1 WHERE name = 'change_seq' RETURNING value")
+    .get() as { value: number };
+  return row.value;
+}
+
+/** Consistent online backup (safe while the server is running). */
+export async function backupDb(db: DB, dest: string) {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await db.backup(dest);
+}

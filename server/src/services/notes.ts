@@ -1,0 +1,347 @@
+import { z } from "zod";
+import type { Actor, Ctx } from "./context.js";
+import { nextSeq } from "../db.js";
+import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, slugify } from "../util.js";
+import { READABLE_NOTEBOOKS_SQL, readableBinds, requireNotebook } from "./notebooks.js";
+
+export interface NoteRow {
+  id: string;
+  notebook_id: string;
+  author_id: string;
+  slug: string;
+  title: string;
+  content: string;
+  pinned: number;
+  kind: "note" | "memo" | "guide";
+  visibility: "inherit" | "private" | "public";
+  version: number;
+  created_at: string;
+  updated_at: string;
+  updated_by: string | null;
+  deleted_at: string | null;
+  seq: number;
+}
+
+export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import";
+
+export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {}) {
+  const tags = (ctx.db.prepare("SELECT tag FROM note_tags WHERE note_id = ? ORDER BY tag").all(n.id) as { tag: string }[]).map(
+    (t) => t.tag,
+  );
+  return {
+    id: n.id,
+    notebookId: n.notebook_id,
+    slug: n.slug,
+    title: n.title,
+    ...(opts.content === false ? { excerpt: n.content.slice(0, 280) } : { content: n.content }),
+    tags,
+    pinned: !!n.pinned,
+    kind: n.kind,
+    visibility: n.visibility,
+    version: n.version,
+    authorId: n.author_id,
+    updatedBy: n.updated_by,
+    createdAt: n.created_at,
+    updatedAt: n.updated_at,
+    deletedAt: n.deleted_at,
+    seq: n.seq,
+  };
+}
+
+export const NoteCreate = z.object({
+  notebookId: z.string().min(1),
+  content: z.string().max(10_000_000).default(""),
+  title: z.string().trim().max(300).optional(),
+  slug: z.string().trim().max(80).optional(),
+  pinned: z.boolean().optional(),
+  kind: z.enum(["note", "memo", "guide"]).optional(),
+  visibility: z.enum(["inherit", "private", "public"]).optional(),
+  /** Client-generated id, so offline-created notes keep their id when synced. */
+  id: z.string().regex(/^[a-zA-Z0-9_-]{8,64}$/).optional(),
+});
+
+export const NoteUpdate = z.object({
+  content: z.string().max(10_000_000).optional(),
+  title: z.string().trim().max(300).optional(),
+  slug: z.string().trim().max(80).optional(),
+  pinned: z.boolean().optional(),
+  kind: z.enum(["note", "memo", "guide"]).optional(),
+  visibility: z.enum(["inherit", "private", "public"]).optional(),
+  notebookId: z.string().optional(),
+  /** The version the client edited from. If it is stale the edit still wins (last write wins), and conflict=true is returned. */
+  baseVersion: z.number().int().positive().optional(),
+});
+
+function rawNote(ctx: Ctx, id: string): NoteRow | undefined {
+  return ctx.db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as NoteRow | undefined;
+}
+
+export function requireNote(ctx: Ctx, actor: Actor | null, id: string, need: "read" | "write", allowDeleted = false) {
+  const note = rawNote(ctx, id);
+  if (!note || (note.deleted_at && !allowDeleted)) throw notFound("note");
+  const { nb, role } = requireNotebook(ctx, actor, note.notebook_id, need);
+  // A note marked private in a public notebook is hidden from non-members.
+  if (note.visibility === "private" && role === "viewer" && nb.visibility === "public") {
+    const isMember = actor && ctx.db.prepare("SELECT 1 FROM notebook_members WHERE notebook_id = ? AND user_id = ?").get(nb.id, actor.user.id);
+    if (!isMember) throw notFound("note");
+  }
+  return { note, nb, role };
+}
+
+function uniqueNoteSlug(ctx: Ctx, notebookId: string, wanted: string, exceptId?: string) {
+  const base = slugify(wanted);
+  let slug = base;
+  for (let i = 2; ; i++) {
+    const hit = ctx.db.prepare("SELECT id FROM notes WHERE notebook_id = ? AND slug = ?").get(notebookId, slug) as
+      | { id: string }
+      | undefined;
+    if (!hit || hit.id === exceptId) return slug;
+    slug = `${base}-${i}`;
+  }
+}
+
+function setTags(ctx: Ctx, noteId: string, content: string) {
+  ctx.db.prepare("DELETE FROM note_tags WHERE note_id = ?").run(noteId);
+  const ins = ctx.db.prepare("INSERT INTO note_tags (note_id, tag) VALUES (?, ?)");
+  for (const t of extractTags(content)) ins.run(noteId, t);
+}
+
+function addRevision(ctx: Ctx, n: { id: string; version: number; title: string; content: string }, userId: string, source: Source, conflict = false) {
+  ctx.db
+    .prepare(
+      "INSERT INTO note_revisions (note_id, version, title, content, edited_by, source, conflict, created_at) VALUES (?,?,?,?,?,?,?,?)",
+    )
+    .run(n.id, n.version, n.title, n.content, userId, source, conflict ? 1 : 0, now());
+}
+
+export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCreate>, source: Source = "api") {
+  const { nb } = requireNotebook(ctx, actor, input.notebookId, "write");
+  const id = input.id ?? newId();
+  if (input.id && rawNote(ctx, input.id)) throw badRequest("a note with that id already exists");
+  const title = input.title || deriveTitle(input.content);
+  const ts = now();
+  ctx.db.transaction(() => {
+    ctx.db
+      .prepare(
+        `INSERT INTO notes (id, notebook_id, author_id, slug, title, content, pinned, kind, visibility, version,
+           created_at, updated_at, updated_by, seq) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?)`,
+      )
+      .run(
+        id,
+        nb.id,
+        actor.user.id,
+        uniqueNoteSlug(ctx, nb.id, input.slug || title),
+        title,
+        input.content,
+        input.pinned ? 1 : 0,
+        input.kind ?? "note",
+        input.visibility ?? "inherit",
+        ts,
+        ts,
+        actor.user.id,
+        nextSeq(ctx.db),
+      );
+    setTags(ctx, id, input.content);
+    addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
+  })();
+  return noteView(ctx, rawNote(ctx, id)!);
+}
+
+export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
+  return noteView(ctx, requireNote(ctx, actor, id, "read").note);
+}
+
+/**
+ * Update a note. Conflict rule: the most recent write received by the server wins.
+ * Every content change is stored as a revision, so the losing version can be restored from history.
+ */
+export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<typeof NoteUpdate>, source: Source = "api") {
+  const { note } = requireNote(ctx, actor, id, "write");
+  let notebookId = note.notebook_id;
+  if (patch.notebookId && patch.notebookId !== note.notebook_id) {
+    notebookId = requireNotebook(ctx, actor, patch.notebookId, "write").nb.id;
+  }
+  const conflict = patch.baseVersion !== undefined && patch.baseVersion !== note.version;
+  const content = patch.content ?? note.content;
+  const title =
+    patch.title !== undefined ? patch.title || deriveTitle(content) : patch.content !== undefined && note.title === deriveTitle(note.content) ? deriveTitle(content) : note.title;
+  const textChanged = content !== note.content || title !== note.title;
+  const version = textChanged ? note.version + 1 : note.version;
+  const slug =
+    patch.slug !== undefined || notebookId !== note.notebook_id
+      ? uniqueNoteSlug(ctx, notebookId, patch.slug || note.slug, note.id)
+      : note.slug;
+
+  ctx.db.transaction(() => {
+    ctx.db
+      .prepare(
+        `UPDATE notes SET notebook_id = ?, slug = ?, title = ?, content = ?, pinned = ?, kind = ?, visibility = ?,
+           version = ?, updated_at = ?, updated_by = ?, seq = ? WHERE id = ?`,
+      )
+      .run(
+        notebookId,
+        slug,
+        title,
+        content,
+        patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : note.pinned,
+        patch.kind ?? note.kind,
+        patch.visibility ?? note.visibility,
+        version,
+        now(),
+        actor.user.id,
+        nextSeq(ctx.db),
+        note.id,
+      );
+    if (textChanged) {
+      setTags(ctx, note.id, content);
+      addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
+    }
+  })();
+  return { note: noteView(ctx, rawNote(ctx, note.id)!), conflict };
+}
+
+export function deleteNote(ctx: Ctx, actor: Actor, id: string) {
+  const { note } = requireNote(ctx, actor, id, "write");
+  const ts = now();
+  ctx.db.prepare("UPDATE notes SET deleted_at = ?, updated_at = ?, updated_by = ?, seq = ? WHERE id = ?").run(ts, ts, actor.user.id, nextSeq(ctx.db), note.id);
+}
+
+export function restoreFromTrash(ctx: Ctx, actor: Actor, id: string) {
+  const { note } = requireNote(ctx, actor, id, "write", true);
+  ctx.db.prepare("UPDATE notes SET deleted_at = NULL, updated_at = ?, seq = ? WHERE id = ?").run(now(), nextSeq(ctx.db), note.id);
+  return getNote(ctx, actor, id);
+}
+
+export interface ListFilter {
+  notebookId?: string;
+  tag?: string;
+  pinned?: boolean;
+  kind?: string;
+  trash?: boolean;
+  limit?: number;
+  /** Return notes updated before this ISO timestamp (pagination cursor). */
+  before?: string;
+}
+
+export function listNotes(ctx: Ctx, actor: Actor, f: ListFilter) {
+  const where: string[] = [`n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})`];
+  const binds: unknown[] = [...readableBinds(actor)];
+  where.push(f.trash ? "n.deleted_at IS NOT NULL" : "n.deleted_at IS NULL");
+  if (f.notebookId) {
+    const { nb } = requireNotebook(ctx, actor, f.notebookId, "read");
+    where.push("n.notebook_id = ?");
+    binds.push(nb.id);
+  }
+  if (f.tag) {
+    // "#work" also matches nested "#work/racky"
+    where.push("n.id IN (SELECT note_id FROM note_tags WHERE tag = ? OR tag LIKE ? ESCAPE '\\')");
+    const t = f.tag.toLowerCase().replace(/^#/, "");
+    binds.push(t, t.replace(/[\\%_]/g, (c) => "\\" + c) + "/%");
+  }
+  if (f.pinned !== undefined) {
+    where.push("n.pinned = ?");
+    binds.push(f.pinned ? 1 : 0);
+  }
+  if (f.kind) {
+    where.push("n.kind = ?");
+    binds.push(f.kind);
+  }
+  if (f.before) {
+    where.push("n.updated_at < ?");
+    binds.push(f.before);
+  }
+  const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
+  const rows = ctx.db
+    .prepare(`SELECT n.* FROM notes n WHERE ${where.join(" AND ")} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT ?`)
+    .all(...binds, limit + 1) as NoteRow[];
+  const more = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return {
+    notes: page.map((r) => noteView(ctx, r, { content: false })),
+    nextCursor: more ? page[page.length - 1]!.updated_at : null,
+  };
+}
+
+/** Turn free text into a safe FTS5 query: every word must match, as a prefix. */
+export function toFtsQuery(q: string): string | null {
+  const terms = q.match(/[\p{L}\p{N}_]+/gu);
+  if (!terms?.length) return null;
+  return terms.slice(0, 20).map((t) => `"${t}"*`).join(" ");
+}
+
+export function searchNotes(ctx: Ctx, actor: Actor, q: string, opts: { notebookId?: string; limit?: number } = {}) {
+  const fts = toFtsQuery(q);
+  if (!fts) return { results: [] };
+  const binds: unknown[] = [fts, ...readableBinds(actor)];
+  let extra = "";
+  if (opts.notebookId) {
+    extra = " AND n.notebook_id = ?";
+    binds.push(requireNotebook(ctx, actor, opts.notebookId, "read").nb.id);
+  }
+  const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
+  const rows = ctx.db
+    .prepare(
+      `SELECT n.*, snippet(notes_fts, 1, '<mark>', '</mark>', '…', 16) AS snippet, bm25(notes_fts, 5.0, 1.0) AS rank
+       FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
+       WHERE notes_fts MATCH ? AND n.deleted_at IS NULL AND n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})${extra}
+       ORDER BY rank LIMIT ?`,
+    )
+    .all(...binds, limit) as (NoteRow & { snippet: string })[];
+  return { results: rows.map((r) => ({ ...noteView(ctx, r, { content: false }), snippet: r.snippet })) };
+}
+
+export function listTags(ctx: Ctx, actor: Actor) {
+  return ctx.db
+    .prepare(
+      `SELECT t.tag, COUNT(*) AS count FROM note_tags t JOIN notes n ON n.id = t.note_id
+       WHERE n.deleted_at IS NULL AND n.notebook_id IN (${READABLE_NOTEBOOKS_SQL})
+       GROUP BY t.tag ORDER BY t.tag`,
+    )
+    .all(...readableBinds(actor)) as { tag: string; count: number }[];
+}
+
+interface RevisionRow {
+  id: number;
+  note_id: string;
+  version: number;
+  title: string;
+  content: string;
+  edited_by: string | null;
+  source: string;
+  conflict: number;
+  created_at: string;
+}
+
+const revisionView = (r: RevisionRow, withContent: boolean) => ({
+  version: r.version,
+  title: r.title,
+  ...(withContent ? { content: r.content } : { size: r.content.length }),
+  editedBy: r.edited_by,
+  source: r.source,
+  conflict: !!r.conflict,
+  createdAt: r.created_at,
+});
+
+export function listHistory(ctx: Ctx, actor: Actor, id: string) {
+  requireNote(ctx, actor, id, "read", true);
+  const rows = ctx.db.prepare("SELECT * FROM note_revisions WHERE note_id = ? ORDER BY version DESC").all(id) as RevisionRow[];
+  return rows.map((r) => revisionView(r, false));
+}
+
+export function getRevision(ctx: Ctx, actor: Actor, id: string, version: number) {
+  requireNote(ctx, actor, id, "read", true);
+  const r = ctx.db.prepare("SELECT * FROM note_revisions WHERE note_id = ? AND version = ?").get(id, version) as RevisionRow | undefined;
+  if (!r) throw notFound("revision");
+  return revisionView(r, true);
+}
+
+/** Restoring creates a new version with the old text; nothing in history is ever overwritten. */
+export function restoreRevision(ctx: Ctx, actor: Actor, id: string, version: number) {
+  if (actor.scope === "read") throw forbidden("token is read-only");
+  requireNote(ctx, actor, id, "write");
+  const rev = ctx.db.prepare("SELECT title, content FROM note_revisions WHERE note_id = ? AND version = ?").get(id, version) as
+    | { title: string; content: string }
+    | undefined;
+  if (!rev) throw notFound("revision");
+  return updateNote(ctx, actor, id, { title: rev.title, content: rev.content }, "restore").note;
+}

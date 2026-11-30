@@ -1,0 +1,14 @@
+{
+  "name": "racky",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Racky - self-hosted notebook, memos and knowledge base",
+  "workspaces": ["server"],
+  "scripts": {
+    "dev": "npm run dev -w server",
+    "build": "npm run build -w server",
+    "test": "npm test -w server",
+    "typecheck": "npm run typecheck -w server"
+  },
+  "engines": { "node": ">=22" }
+}
