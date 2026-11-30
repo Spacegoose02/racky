@@ -19,10 +19,39 @@
 3. It downloads the code, builds the image (a minute or two), starts the container and prints
    the address and the admin password. Open the address and sign in as `admin`.
 
-Racky then shows up on the **Docker** tab like any other container (start, stop, logs, WebUI).
+Racky then shows up on the **Docker** tab like any other container (start, stop, logs, WebUI),
+and the script saves an Unraid template (`my-racky.xml`) for it.
+
+## Manage it from the Docker tab (Edit, updates)
+
+Unraid's Edit and Update buttons pull the image from a registry, so the image has to be published to
+your Forgejo registry first. Two ways:
+
+- **Automatic (recommended):** set up a Forgejo runner once ([forgejo-runner.md](forgejo-runner.md)).
+  Every push to `main` then publishes a new image, and the Docker tab shows "update ready" for Racky.
+  Switch Racky over once with:
+
+  ```bash
+  curl -fsSL https://git.sgiu.net/underwood02/racky/raw/branch/main/unraid/install.sh | SOURCE=registry bash
+  ```
+
+- **By hand, no runner:** build on Unraid and push in one go. Make a Forgejo token with
+  "package: Read and write" (Settings > Applications), then:
+
+  ```bash
+  curl -fsSL https://git.sgiu.net/underwood02/racky/raw/branch/main/unraid/install.sh | PUBLISH=1 FORGEJO_TOKEN=YOUR_TOKEN bash
+  ```
+
+  Run that again whenever you want the newest code.
+
+If the package is private, sign Unraid in to the registry once so the Docker tab can pull it:
+`docker login git.sgiu.net` (user `underwood02`, password = a token with package read access).
+
+After that, change settings in the Docker tab (Edit). If you run the install script again later,
+it rewrites the template from `racky.env`, so keep the two in step or stick to the Docker tab.
 
 - **Update:** run the same command again. Your notes stay.
-- **Other port:** `... | PORT=8090 bash`
+- **Port:** Racky uses 8095, or the next free port if that's taken, and keeps it on updates. Pick one with `... | PORT=8090 bash`.
 - **Settings / password:** edit `/mnt/user/appdata/racky/racky.env`, then run the command again.
 
 Everything Racky stores is in `/mnt/user/appdata/racky`:
@@ -54,6 +83,7 @@ Once that's on, don't expose port 8080 to the internet directly.
 **Paths that must skip the Tinyauth login** (TODO: confirm exact config):
 
 - `/api/public/`, `/api/health`, `/api/attachments/`, and public note pages
+- `/mcp` (AI agents, always with a Bearer token)
 - any request with `Authorization: Bearer` (desktop/Android apps, MCP, scripts)
 
 Racky checks permissions on all of these itself.
@@ -68,7 +98,7 @@ Create them in Racky under **Settings > API tokens**, or from the terminal:
 docker exec -it racky node server/dist/cli.js create-token admin claude write
 ```
 
-## Unraid template (optional, later)
+## Unraid template by hand
 
-`unraid/racky.xml` is a regular Unraid template for when CI publishes the image to the Forgejo
-registry (`git.sgiu.net/underwood02/racky:latest`). Until then, use the install script.
+The install script writes the template for you. `unraid/racky.xml` is a blank one if you'd rather
+add Racky through Docker > Add Container yourself (copy it to `/boot/config/plugins/dockerMan/templates-user/my-racky.xml`).

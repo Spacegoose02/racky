@@ -170,14 +170,18 @@ describe("notes", () => {
 });
 
 describe("addresses and pasted files", () => {
-  it("slug follows the title until the note is public", async () => {
+  it("slug follows the title in the web editor until the note is public", async () => {
     const nb = await notebook(alice);
     const n = await note(alice, nb.id, "# Draft\nx");
     expect(n.slug).toBe("draft");
-    const r = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Install guide\nx" } });
+    const web = { "x-racky-source": "web" };
+    const r = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, headers: web, body: { content: "# Install guide\nx" } });
     expect(r.body.note.slug).toBe("install-guide");
+    const api = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Renamed by script\nx" } });
+    expect(api.body.note.slug).toBe("install-guide");
+    await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Install guide\nx" } });
     await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { visibility: "public" } });
-    const r2 = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Install guide v2\nx" } });
+    const r2 = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, headers: web, body: { content: "# Install guide v2\nx" } });
     expect(r2.body.note.slug).toBe("install-guide");
   });
   it("files pasted before saving belong to the note that links them", async () => {
@@ -192,6 +196,22 @@ describe("addresses and pasted files", () => {
     const bobNb = await notebook(bob, "B", { visibility: "public" });
     await note(bob, bobNb.id, `![x](${up2.body.url})`);
     expect((await t.call("GET", up2.body.url)).status).toBe(404);
+  });
+});
+
+describe("agent files", () => {
+  it("gets and puts plain markdown by notebook/slug", async () => {
+    await notebook(alice, "Racky");
+    const put = await t.call("PUT", "/api/notebooks/racky/files/claude-md?title=CLAUDE.md", { token: alice, raw: "# CLAUDE.md\nBe brief." });
+    expect(put.status).toBe(201);
+    const get = await t.call("GET", "/api/notebooks/racky/files/claude-md", { token: alice });
+    expect(get.body).toBe("# CLAUDE.md\nBe brief.");
+    expect(get.headers.get("x-racky-version")).toBe("1");
+    const again = await t.call("PUT", "/api/notebooks/racky/files/claude-md", { token: alice, raw: "v2", headers: { "if-match": '"v1"' } });
+    expect(again.body).toMatchObject({ version: 2, created: false, conflict: false });
+    const stale = await t.call("PUT", "/api/notebooks/racky/files/claude-md", { token: alice, raw: "v3", headers: { "if-match": '"v1"' } });
+    expect(stale.body).toMatchObject({ conflict: true });
+    expect((await t.call("GET", "/api/notebooks/racky/files/claude-md", { token: bob })).status).toBe(404);
   });
 });
 

@@ -24,7 +24,13 @@ export interface NoteRow {
 
 export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import";
 
-export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {}) {
+export interface NoteView {
+  id: string; notebookId: string; slug: string; title: string; content?: string; excerpt?: string; tags: string[];
+  pinned: boolean; kind: NoteRow["kind"]; visibility: NoteRow["visibility"]; version: number; authorId: string;
+  updatedBy: string | null; createdAt: string; updatedAt: string; deletedAt: string | null; seq: number;
+}
+
+export function noteView(ctx: Ctx, n: NoteRow, opts: { content?: boolean } = {}): NoteView {
   const tags = (ctx.db.prepare("SELECT tag FROM note_tags WHERE note_id = ? ORDER BY tag").all(n.id) as { tag: string }[]).map(
     (t) => t.tag,
   );
@@ -158,6 +164,41 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
   return noteView(ctx, rawNote(ctx, id)!);
 }
 
+/** Find a note by "<notebook>/<note-slug>" (or a plain note id). */
+export function resolveNoteRef(ctx: Ctx, actor: Actor | null, ref: string): string {
+  const m = ref.match(/^\/?([^/]+)\/([^/]+)$/);
+  if (!m) return ref;
+  const { nb } = requireNotebook(ctx, actor, m[1]!, "read");
+  const row = ctx.db
+    .prepare("SELECT id FROM notes WHERE notebook_id = ? AND (slug = ? OR id = ?) AND deleted_at IS NULL")
+    .get(nb.id, slugify(m[2]!), m[2]!) as { id: string } | undefined;
+  if (!row) throw notFound("note");
+  return row.id;
+}
+
+/**
+ * Create or replace the note with this slug in a notebook. This is how agents keep shared
+ * files like AGENTS.md or CLAUDE.md in Racky: same address every time, full history kept.
+ */
+export function upsertNote(
+  ctx: Ctx,
+  actor: Actor,
+  input: { notebookId: string; slug: string; content: string; title?: string; kind?: NoteRow["kind"]; baseVersion?: number },
+  source: Source = "api",
+) {
+  const { nb } = requireNotebook(ctx, actor, input.notebookId, "write");
+  const slug = slugify(input.slug);
+  const existing = ctx.db
+    .prepare("SELECT id FROM notes WHERE notebook_id = ? AND slug = ? AND deleted_at IS NULL")
+    .get(nb.id, slug) as { id: string } | undefined;
+  if (existing) {
+    const r = updateNote(ctx, actor, existing.id, { content: input.content, title: input.title, kind: input.kind, baseVersion: input.baseVersion }, source);
+    return { ...r, created: false };
+  }
+  const note = createNote(ctx, actor, { notebookId: nb.id, slug, content: input.content, title: input.title, kind: input.kind }, source);
+  return { note, conflict: false, created: true };
+}
+
 export function getNote(ctx: Ctx, actor: Actor | null, id: string) {
   return noteView(ctx, requireNote(ctx, actor, id, "read").note);
 }
@@ -178,12 +219,13 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
     patch.title !== undefined ? patch.title || deriveTitle(content) : patch.content !== undefined && note.title === deriveTitle(note.content) ? deriveTitle(content) : note.title;
   const textChanged = content !== note.content || title !== note.title;
   const version = textChanged ? note.version + 1 : note.version;
-  // The address follows the title while it is still the automatic one and nobody outside
-  // can have linked to it yet (note not public). Public addresses stay put unless set by hand.
+  // In the web editor the address follows the title while it is still the automatic one and
+  // nobody outside can have linked to it yet (note not public). Otherwise it stays put.
   const { nb: curNb } = requireNotebook(ctx, actor, note.notebook_id, "read");
   const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
   const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
-  const followTitle = patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
+  // Only while typing in the web editor: API, MCP and file writes keep their address stable.
+  const followTitle = source === "web" && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
   const slug =
     patch.slug !== undefined || notebookId !== note.notebook_id || followTitle
       ? uniqueNoteSlug(ctx, notebookId, patch.slug || (followTitle ? title : note.slug), note.id)

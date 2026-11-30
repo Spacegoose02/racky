@@ -6,23 +6,41 @@ on:
 jobs:
   test:
     runs-on: docker
-    container: node:22-bookworm
+    container:
+      image: node:22-bookworm
     steps:
       - uses: actions/checkout@v4
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
 
-  # Publishes git.sgiu.net/<owner>/racky:latest on pushes to main.
-  # Needs a runner that can run docker, and a REGISTRY_TOKEN secret (Forgejo access token with package write).
+  # Builds the Docker image and pushes it to this Forgejo's container registry as
+  # <forgejo-host>/<owner>/racky:latest (and :<short sha>) on every push to main.
+  # Needs:
+  #  - a runner whose jobs can reach Docker (see docs/forgejo-runner.md)
+  #  - a repo secret REGISTRY_TOKEN: Forgejo access token with "package: write"
   image:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     needs: test
     runs-on: docker
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-22.04
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.sgiu.net -u "${{ github.repository_owner }}" --password-stdin
-          docker build -t git.sgiu.net/${{ github.repository }}:latest .
-          docker push git.sgiu.net/${{ github.repository }}:latest
+      - name: Build and push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.repository_owner }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -eu
+          HOST="${SERVER_URL#https://}"; HOST="${HOST#http://}"; HOST="${HOST%/}"
+          IMAGE="$HOST/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          echo "$REGISTRY_TOKEN" | docker login "$HOST" -u "$ACTOR" --password-stdin
+          docker build -t "$IMAGE:latest" -t "$IMAGE:${SHA:0:7}" .
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:${SHA:0:7}"
+          echo "Pushed $IMAGE:latest"

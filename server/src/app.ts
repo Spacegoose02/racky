@@ -14,10 +14,12 @@ import * as A from "./services/attachments.js";
 import { pullChanges } from "./services/sync.js";
 import { publicNotebook, publicNoteBySlug } from "./services/publicPages.js";
 import { runBackup } from "./backup.js";
+import { VERSION } from "./version.js";
+import { handleMcp } from "./mcp.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { SESSION_COOKIE, checkLogin, createSession, endSession } from "./services/sessions.js";
 
-export const VERSION = "0.1.0";
+export { VERSION };
 
 async function json<T extends z.ZodType>(req: Request, schema: T): Promise<z.infer<T>> {
   let body: unknown;
@@ -135,6 +137,25 @@ export function createApp(ctx: Ctx) {
     return c.body(null, 204);
   });
 
+  // Agent files as plain markdown, for scripts and git hooks:
+  //   curl -H "Authorization: Bearer $T" $RACKY/api/notebooks/racky/files/agents-md > AGENTS.md
+  //   curl -X PUT -H "Authorization: Bearer $T" --data-binary @AGENTS.md $RACKY/api/notebooks/racky/files/agents-md
+  api.get("/notebooks/:nb/files/:slug", (c) => {
+    const n = N.getNote(ctx, actor(c), N.resolveNoteRef(ctx, actor(c), `${c.req.param("nb")}/${c.req.param("slug")}`));
+    return c.body(n.content ?? "", 200, { "Content-Type": "text/markdown; charset=utf-8", ETag: `"v${n.version}"`, "X-Racky-Version": String(n.version) });
+  });
+  api.put("/notebooks/:nb/files/:slug", async (c) => {
+    const content = await c.req.text();
+    const ifMatch = c.req.header("if-match")?.match(/^"?v?(\d+)"?$/);
+    const r = N.upsertNote(
+      ctx,
+      actor(c),
+      { notebookId: c.req.param("nb"), slug: c.req.param("slug"), content, title: c.req.query("title"), baseVersion: ifMatch ? Number(ifMatch[1]) : undefined },
+      sourceOf(c.req.header("x-racky-source")),
+    );
+    return c.json({ id: r.note.id, version: r.note.version, created: r.created, conflict: r.conflict }, r.created ? 201 : 200);
+  });
+
   // Notes
   api.get("/notes", (c) => {
     const q = c.req.query();
@@ -212,6 +233,9 @@ export function createApp(ctx: Ctx) {
   });
 
   app.route("/api", api);
+
+  // MCP (Model Context Protocol) for AI agents: Streamable HTTP, stateless, Bearer token auth.
+  app.all("/mcp", requireActor, (c) => handleMcp(ctx, c.get("actor")!, c.req.raw));
   app.all("/api/*", (c) => c.json({ error: "not_found", message: "no such endpoint" }, 404));
 
   // ---- Web app ----

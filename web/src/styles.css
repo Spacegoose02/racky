@@ -233,6 +233,7 @@ a.chip:hover { color: var(--text); text-decoration: none; }
 .table th { text-align: left; color: var(--muted); font-weight: 500; }
 .table th, .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .table.compact td:first-child { width: 160px; }
+.code-snippet { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 0.8rem; white-space: pre-wrap; word-break: break-all; }
 .token-once { margin-top: 12px; padding: 12px; border: 1px dashed var(--pencil); border-radius: 10px; }
 .token-once code { display: block; word-break: break-all; margin: 6px 0; padding: 8px; background: var(--bg); border-radius: 6px; }
 .token-once pre { white-space: pre-wrap; word-break: break-all; color: var(--muted); }

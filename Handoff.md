@@ -8,7 +8,7 @@ Keep it current: when you finish a piece of work, update **Status** and **Next u
 A self-hosted notebook, memo stream and knowledge base, inspired by Memos.
 One server (Docker on Unraid) holds everything; a web app, Windows/Linux desktop
 apps and an Android app talk to it and keep an offline copy. AI agents read and
-write notes through an API token and (soon) an MCP server.
+write notes through API tokens and the MCP server at `/mcp`.
 
 - Main instance: `https://notes.sgiu.net`. Public notebooks get their own URL,
   e.g. `notes.sgiu.net/bingebandit` for BingeBandit setup guides.
@@ -45,11 +45,14 @@ server/            Node API server
   src/db.ts        schema + migrations (append only, user_version)
   src/auth.ts      token / proxy-header / dev identity
   src/app.ts       all HTTP routes
-  src/services/    business logic, shared by routes, CLI and the future MCP server
+  src/services/    business logic, shared by routes, CLI and the MCP server
+  src/mcp.ts       MCP server (/mcp): 12 tools over services, one server per request
   src/backup.ts    scheduled SQLite snapshots
   src/cli.ts       `racky create-token`, `racky backup`
   test/            vitest API tests (run against an in-memory app)
 docs/API.md        endpoint reference
+docs/mcp.md        MCP server + agent files
+docs/forgejo-runner.md  runner on Unraid so CI publishes the image
 docs/deploy-unraid.md  Unraid install + NPM + Tinyauth
 unraid/install.sh      one-command Unraid install/update (downloads repo archive, builds, runs)
 unraid/racky.xml       Unraid template for when CI publishes the image
@@ -113,6 +116,18 @@ Known gap: if a user loses access to a shared notebook, devices are not told to 
 
 ## Status
 
+Done (MCP + agent files):
+- `/mcp` Streamable HTTP (stateless, JSON responses), Bearer/session auth, read-only tokens enforced
+- Tools: get_project_context, list/create notebooks, search, list, read, write (upsert by slug), create, update, append, tags, history
+- Plain-file endpoints `GET/PUT /api/notebooks/:nb/files/:slug` for scripts and git hooks
+- Settings page shows MCP and curl setup with your token
+- Note addresses only follow the title in the web editor (source `web`), so agent/API paths stay stable
+
+Done (Unraid GUI):
+- install.sh writes `my-racky.xml` and labels the container as dockerman-managed
+- `SOURCE=registry` pulls the CI image, `PUBLISH=1` pushes a locally built one
+- CI `image` job pushes `<host>/<owner>/racky:latest` + `:<sha>` (runner setup in docs/forgejo-runner.md, untested)
+
 Done (Unraid deploy):
 - `unraid/install.sh`: one command builds from the Forgejo archive and runs the container with Unraid WebUI/icon labels; re-run to update
 - Built-in password sign-in so Racky works before Tinyauth; sign-in page in the web app
@@ -153,11 +168,10 @@ Known rough edges in the web app:
 
 ## Next up (in order)
 
-1. **Deploy**: owner tries `unraid/install.sh` on Unraid, then NPM + Tinyauth for notes.sgiu.net. Optional: CI publishes the image so `unraid/racky.xml` can be used.
+1. **Deploy**: Racky runs on Unraid via install.sh. Next: runner or PUBLISH=1 so the Docker tab manages it; then NPM + Tinyauth for notes.sgiu.net.
 2. ~~Web app~~ done.
 3. **Sharing**: endpoints for `notebook_members`, share with users, public page theme for setup guides.
-4. **MCP server** (`server/src/mcp.ts`, `@modelcontextprotocol/sdk`, streamable HTTP at `/mcp`,
-   Bearer token auth): tools list/search/read/create/update notes, so agents can share agents.md/CLAUDE.md.
+4. ~~MCP server~~ done.
 5. **Export**: notebook to zip of markdown + attachments; full restore guide.
 6. **Tauri 2 apps**: Windows, Linux, Android with local SQLite cache and the sync protocol above.
 7. **Integrations**: pull docs from GitHub/Forgejo repos, Raccboard, OneNote import.

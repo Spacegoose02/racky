@@ -49,6 +49,15 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 Optional header `X-Racky-Source: web | sync | mcp | import` is recorded in history.
 Title defaults to the first line. `#tags` are read from the content (`#work/racky` is nested under `#work`).
 
+## Agent files (plain markdown)
+| GET | `/notebooks/:nb/files/:slug` | note content as `text/markdown`; `X-Racky-Version` header |
+|---|---|---|
+| PUT | `/notebooks/:nb/files/:slug?title=` | body = markdown; creates or replaces; `If-Match: "v3"` flags conflicts |
+
+## MCP
+
+`/mcp` (outside `/api`) is a Streamable HTTP MCP endpoint, Bearer token auth. See docs/mcp.md.
+
 ## Attachments
 | GET | `/notes/:id/attachments` | |
 |---|---|---|

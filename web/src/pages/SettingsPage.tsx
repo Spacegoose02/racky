@@ -74,6 +74,20 @@ export function SettingsPage() {
       </section>
 
       <section className="card pad">
+        <h2>Connect AI agents (MCP)</h2>
+        <p className="muted">Claude and other agents can search, read and write your notes through Racky's MCP server.
+          Create an API token above, then add Racky to the agent. Agents keep shared files like AGENTS.md and CLAUDE.md
+          in a notebook named after the project.</p>
+        <p className="small"><b>Claude Code</b></p>
+        <pre className="code-snippet">{`claude mcp add --transport http racky ${origin}/mcp --header "Authorization: Bearer ${created?.token ?? "YOUR_TOKEN"}"`}</pre>
+        <p className="small"><b>Other MCP clients</b> (Streamable HTTP)</p>
+        <pre className="code-snippet">{JSON.stringify({ mcpServers: { racky: { type: "http", url: `${origin}/mcp`, headers: { Authorization: `Bearer ${created?.token ?? "YOUR_TOKEN"}` } } } }, null, 2)}</pre>
+        <p className="small"><b>Scripts</b>: plain markdown files</p>
+        <pre className="code-snippet">{`curl -H "Authorization: Bearer $TOKEN" ${origin}/api/notebooks/<project>/files/agents-md > AGENTS.md
+curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}/api/notebooks/<project>/files/agents-md`}</pre>
+      </section>
+
+      <section className="card pad">
         <h2>Keyboard shortcuts</h2>
         <table className="table compact">
           <tbody>
