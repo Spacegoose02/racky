@@ -25,6 +25,8 @@ import * as ACC from "./services/accounts.js";
 import * as SH from "./services/sharing.js";
 import * as LK from "./services/links.js";
 import * as ON from "./services/onenote.js";
+import * as S from "./services/search.js";
+import * as T from "./services/templates.js";
 
 export { VERSION };
 
@@ -360,8 +362,33 @@ export function createApp(ctx: Ctx) {
 
   // Search & tags
   api.get("/search", (c) =>
-    c.json(N.searchNotes(ctx, actor(c), c.req.query("q") ?? "", { notebookId: c.req.query("notebook"), limit: Number(c.req.query("limit") ?? 30) })),
+    c.json(S.smartSearch(ctx, actor(c), c.req.query("q") ?? "", { notebookId: c.req.query("notebook"), limit: Number(c.req.query("limit") ?? 30) })),
   );
+  api.get("/searches", (c) => c.json({ searches: S.listSaved(ctx, actor(c)) }));
+  api.post("/searches", async (c) => c.json(S.createSaved(ctx, actor(c), await json(c.req.raw, S.SavedSearchInput)), 201));
+  api.patch("/searches/:id", async (c) => c.json(S.updateSaved(ctx, actor(c), c.req.param("id"), await json(c.req.raw, S.SavedSearchUpdate))));
+  api.delete("/searches/:id", (c) => {
+    S.deleteSaved(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
+
+  // Templates, daily notes and personal preferences
+  api.get("/templates", (c) => c.json({ templates: T.listTemplates(ctx, actor(c)) }));
+  api.post("/notes/from-template", async (c) => c.json(T.noteFromTemplate(ctx, actor(c), await json(c.req.raw, T.FromTemplate)), 201));
+  api.get("/daily", (c) => {
+    const date = c.req.query("date");
+    if (date) {
+      if (!T.DateStr.safeParse(date).success) throw badRequest("date must be YYYY-MM-DD");
+      return c.json(T.dailyNote(ctx, actor(c), { date }, false));
+    }
+    return c.json(T.dailyDays(ctx, actor(c), c.req.query("month")));
+  });
+  api.post("/daily", async (c) => {
+    const r = T.dailyNote(ctx, actor(c), await json(c.req.raw, T.DailyInput));
+    return c.json(r, r.created ? 201 : 200);
+  });
+  api.get("/me/prefs", (c) => c.json(T.getPrefs(ctx, actor(c))));
+  api.put("/me/prefs", async (c) => c.json(T.updatePrefs(ctx, actor(c), await json(c.req.raw, T.PrefsInput))));
   api.get("/tags", (c) => c.json({ tags: N.listTags(ctx, actor(c)) }));
 
   // Offline sync (pull). Push = normal note endpoints with baseVersion.

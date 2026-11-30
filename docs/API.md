@@ -99,10 +99,36 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/png" \
 ```
 
 ## Search, tags, sync
-| GET | `/search?q=docker install&notebook=` | every word must match, prefix match; `snippet` has `<mark>` |
+| GET | `/search?q=docker install&notebook=` | smart search (below); `{ results, query }`, `snippet` has `<mark>` when there are words |
 |---|---|---|
+| GET | `/searches` | your saved searches `{ searches: [{ id, name, query, position }] }` |
+| POST | `/searches` | `{ name, query, position? }` |
+| PATCH / DELETE | `/searches/:id` | rename, change the query or order, remove |
 | GET | `/tags` | `[{ tag, count }]` |
 | GET | `/sync?since=0&limit=500` | `{ notebooks, notes, cursor, more }`, see Handoff.md |
+
+Search syntax: free words must all appear (prefix match), `"exact phrase"`, `-word` leaves notes out.
+Filters: `#tag` / `tag:x`, `-#tag`, `notebook:slug` (or `nb:`, title works too), `kind:note|memo|guide`, `title:word`,
+`is:pinned|shared|mine|public`, `has:attachment|image|link|backlinks|task|open-task|children` (and `-has:`),
+`after:` / `updated:`, `before:`, `created:` (dates: `2026-01-31`, `2026-01`, `today`, `yesterday`, `7d`, `2w`, `3m`, `1y`),
+`in:trash`, `sort:updated|created|title|relevance`. A query of only filters lists matching notes, newest first.
+`query.unknown` lists anything that looked like a filter but wasn't one.
+
+## Templates and daily notes
+A template is any note tagged `#template` or `#template/<name>`. Using it copies the content with the template tags
+taken out and these filled in: `{{date}} {{time}} {{datetime}} {{weekday}} {{day}} {{month}} {{year}} {{week}}
+{{longdate}} {{yesterday}} {{tomorrow}} {{title}} {{user}} {{notebook}}`. Pass the person's local `date` and `time`.
+
+| GET | `/templates` | `{ templates: [note + templateName] }` |
+|---|---|---|
+| POST | `/notes/from-template` | `{ templateId, notebookId, title?, parentId?, date?, time? }` → the new note |
+| POST | `/daily` | `{ date?: "2026-11-30", time? }` → `{ note, created, date }`; makes the day's note the first time |
+| GET | `/daily?date=2026-11-30` | `{ note \| null, date }` without making it |
+| GET | `/daily?month=2026-11` | `{ notebookId, days: [{ date, id }] }` (no month: all days) |
+| GET / PUT | `/me/prefs` | `{ dailyNotebook, dailyTemplate }` (null = make "Daily notes" / use `#template/daily` or the built-in one) |
+
+Daily notes live in one notebook per person, with the date as slug and title, so `[[2026-11-30]]` links to the day.
+MCP has a `daily_note` tool.
 
 ## Nested pages
 Notes take `parentId` (a note in the same notebook, or null) and `position` (sort order) on create and update.

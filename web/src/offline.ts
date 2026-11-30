@@ -11,6 +11,7 @@ import type { Note, Notebook, User } from "./api";
 
 type Patch = Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId" | "parentId" | "position">>;
 import { extractLinks, slugify } from "./wikilinks";
+import { isEmptyQuery, matchNote, parseQuery } from "./query";
 
 export type Op =
   | { kind: "create"; id: string; body: { notebookId: string; content: string; title?: string; kind?: Note["kind"]; pinned?: boolean; visibility?: Note["visibility"]; parentId?: string | null } }
@@ -136,26 +137,26 @@ const local = {
     for (const n of await all<Note>("notes")) if (!n.deletedAt) for (const t of n.tags) counts.set(t, (counts.get(t) ?? 0) + 1);
     return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => a.tag.localeCompare(b.tag));
   },
-  /** Every word must appear (prefix match), like the server's search. */
-  async search(q: string, notebook?: string) {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
+  /** The smart query syntax, as close to the server's as the local copy allows. */
+  async search(q: string, notebook?: string, myId = "") {
+    const p = parseQuery(q);
+    if (isEmptyQuery(p)) return [];
+    const nbs = await all<Notebook>("notebooks");
+    const words = [...p.words, ...p.phrases].map((w) => w.toLowerCase());
     const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-    return (await all<Note>("notes"))
-      .filter((n) => !n.deletedAt && (!notebook || n.notebookId === notebook))
-      .filter((n) => {
-        const text = (n.title + "\n" + (n.content ?? "")).toLowerCase();
-        return words.every((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u").test(text));
-      })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-      .slice(0, 50)
-      .map((n) => {
-        const text = n.content ?? "";
-        const at = Math.max(0, text.toLowerCase().indexOf(words[0]!) - 60);
-        const snip = esc(text.slice(at, at + 200));
-        const marked = words.reduce((s, w) => s.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"), "<mark>$1</mark>"), snip);
-        return { ...n, snippet: (at > 0 ? "…" : "") + marked };
-      });
+    const list = (await all<Note>("notes"))
+      .filter((n) => (!notebook || n.notebookId === notebook) && matchNote(n, p, nbs, myId));
+    if (p.sort === "title") list.sort((a, b) => a.title.localeCompare(b.title));
+    else if (p.sort === "created") list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    else list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return list.slice(0, 50).map((n) => {
+      if (!words.length) return n;
+      const text = n.content ?? "";
+      const at = Math.max(0, text.toLowerCase().indexOf(words[0]!) - 60);
+      const snip = esc(text.slice(at, at + 200));
+      const marked = words.reduce((s, w) => s.replace(new RegExp(`(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"), "<mark>$1</mark>"), snip);
+      return { ...n, snippet: (at > 0 ? "…" : "") + marked };
+    });
   },
   async me() { return meta.get<{ user: User; via: string; scope: string }>("me"); },
   /** Same rules as the server: title, then address; the linking note's notebook wins. */

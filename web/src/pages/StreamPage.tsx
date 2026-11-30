@@ -7,6 +7,7 @@ import { NoteCard } from "../components/NoteCard";
 import { NotebookDialog } from "../components/NotebookDialog";
 import { Icon } from "../components/Icon";
 import { PageTree } from "../components/PageTree";
+import { TemplateButton } from "../components/Templates";
 import { dayLabel } from "../util";
 
 /** The memo timeline: all notes, one notebook, a tag, pinned, or the trash. */
@@ -72,6 +73,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         {nb && nb.role === "owner" && (
           <button className="icon-btn" title="Notebook settings" onClick={() => setEditNb(true)}><Icon name="gear" /></button>
         )}
+        {nb && nb.role !== "viewer" && <TemplateButton notebookId={nb.id} />}
         {nb?.visibility === "public" && (
           <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer"><Icon name="globe" size={13} /> Public page</a>
         )}

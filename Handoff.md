@@ -108,7 +108,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `kind` note|memo|guide, `visibility` inherit|private|public, `version`, `seq`),
 `note_revisions`, `note_tags` (parsed from `#tags` in content, nested `#a/b`),
 `attachments`, `notes_fts`, `note_shares` (direct note sharing), `note_links` (id links) and
-`note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts).
+`note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts),
+`saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -222,8 +223,12 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
 2. **Polish** (done): Ctrl+K command palette (`CommandPalette.tsx`); print / save as PDF (print-only article and
    `@media print`), Word export (`exportDocx.ts`, lazy-loaded) and Markdown download from the note's export menu.
 3. **Organizing**: nested pages (done: `parent_id`/`position` on notes, `GET /notebooks/:id/tree`, page tree in the
-   sidebar and on the notebook page, breadcrumbs, "Inside page" picker, public guide nav nested); saved searches and smart filters (next).
-4. **Writing**: templates and a daily note; comments and @mentions on notes; block editor with a `/` menu
+   sidebar and on the notebook page, breadcrumbs, "Inside page" picker, public guide nav nested); saved searches and
+   smart filters (done: `services/search.ts` parses `#tag notebook: is: has: updated:7d "phrase" -word sort:`,
+   `web/src/query.ts` mirrors it offline; saved searches in the sidebar and Ctrl+K).
+4. **Writing**: templates and a daily note (done: `services/templates.ts`; `#template` notes with `{{date}}`-style
+   placeholders, "From template" on notebook pages and in Ctrl+K, `/today` and `/daily/<date>` with day navigation,
+   Settings > Daily notes, MCP `daily_note`); comments and @mentions on notes (next); block editor with a `/` menu
    (callouts, toggles, embeds, columns) on top of markdown.
 5. **Knowledge base**: graph view of links; search inside attachments (PDF text, OCR for images);
    versioned doc sites for setup guides (theme, custom domain, table of contents).

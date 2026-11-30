@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type Note } from "../api";
+import { api, type Note, type Template } from "../api";
+import { localDate, localTime, shiftDate } from "../query";
+import { useSavedSearches } from "./SavedSearches";
 import { useStore } from "../store";
 import { THEMES, setTheme } from "../theme";
 import { Icon } from "./Icon";
@@ -29,9 +31,12 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [sel, setSel] = useState(0);
   const [titles, setTitles] = useState<{ id: string; title: string; nb: string }[]>([]);
   const [found, setFound] = useState<Note[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const saved = useSavedSearches();
   const list = useRef<HTMLUListElement>(null);
 
   useEffect(() => {
+    api.templates().then(setTemplates).catch(() => {});
     api.kb().then((kb) => setTitles(kb.notebooks.flatMap((b) => b.notes.map((n) => ({ id: n.id, title: n.title, nb: b.title }))))).catch(() => {});
   }, []);
   // Full-text search once the title matches run out.
@@ -51,6 +56,8 @@ function Palette({ onClose }: { onClose: () => void }) {
         onClose();
       } },
       { id: "memo", label: "New memo", icon: "edit", keywords: "quick capture compose", run: () => { nav("/"); onClose(); setTimeout(() => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus(), 100); } },
+      { id: "today", label: "Today's note", icon: "calendar", keywords: "daily journal day", run: go("/today") },
+      { id: "yesterday", label: "Yesterday's note", icon: "calendar", keywords: "daily journal day", run: go(`/daily/${shiftDate(localDate(), -1)}`) },
       { id: "home", label: "All notes", icon: "home", run: go("/") },
       { id: "kb", label: "Knowledge base", icon: "graph", keywords: "wiki links pages", run: go("/kb") },
       { id: "pinned", label: "Pinned notes", icon: "pin", run: go("/?pinned=true") },
@@ -58,9 +65,21 @@ function Palette({ onClose }: { onClose: () => void }) {
       { id: "search", label: "Search", icon: "search", keywords: "find", run: go("/search") },
       { id: "trash", label: "Trash", icon: "trash", keywords: "deleted", run: go("/trash") },
       { id: "settings", label: "Settings", icon: "gear", keywords: "account tokens users preferences", run: go("/settings") },
+      ...saved.map((x) => ({ id: `saved-${x.id}`, label: x.name, hint: "Saved search", icon: "filter", keywords: `search filter ${x.query}`, run: go(`/search?q=${encodeURIComponent(x.query)}`) })),
+      ...templates.map((tp) => ({ id: `tpl-${tp.id}`, label: `New from template: ${tp.title}`, icon: "template", keywords: "template create new", run: async () => {
+        // Into the template's own notebook if you can write there, otherwise your first notebook.
+        const own = notebooks.find((n) => n.id === tp.notebookId && n.role !== "viewer");
+        const target = own ?? writable;
+        if (!target) return;
+        try {
+          const n = await api.fromTemplate({ templateId: tp.id, notebookId: target.id, date: localDate(), time: localTime() });
+          refresh(); nav(`/n/${n.id}`);
+        } catch (e) { toast((e as Error).message); }
+        onClose();
+      } })),
       ...THEMES.map((t) => ({ id: `theme-${t.id}`, label: `Theme: ${t.name}`, hint: t.hint, icon: "smile", keywords: "appearance colour color look", run: () => { setTheme(t.id); onClose(); } })),
     ];
-  }, [notebooks, nav, onClose, refresh, toast]);
+  }, [notebooks, nav, onClose, refresh, toast, saved, templates]);
 
   const items: Item[] = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -71,7 +90,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const pages = (s ? titles.filter((t) => match(t.title)) : []).slice(0, 12).map((t) => ({ id: `n-${t.id}`, label: t.title, hint: t.nb, icon: "edit", run: go(`/n/${t.id}`) }));
     const seen = new Set(pages.map((p) => p.id));
     const text = found.filter((n) => !seen.has(`n-${n.id}`)).slice(0, 8).map((n) => ({ id: `f-${n.id}`, label: n.title, hint: "Contains your words", icon: "search", run: go(`/n/${n.id}`) }));
-    return s ? [...pages, ...cmds, ...books, ...tagItems, ...text] : [...cmds.slice(0, 9), ...books];
+    return s ? [...pages, ...cmds, ...books, ...tagItems, ...text] : [...cmds.slice(0, 10), ...books];
   }, [q, commands, notebooks, tags, titles, found]);
 
   useEffect(() => setSel(0), [q]);

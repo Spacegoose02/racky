@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, auth, serverOrigin, signOutDevice, timeAgo, type Token } from "../api";
+import { api, auth, serverOrigin, signOutDevice, timeAgo, type Prefs, type Template, type Token } from "../api";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
@@ -43,6 +43,7 @@ export function SettingsPage() {
       </section>
 
       <Appearance />
+      <DailySettings />
 
       <YourAccount />
       {me?.isAdmin && <UserAdmin />}
@@ -113,6 +114,42 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}
         </table>
       </section>
     </div>
+  );
+}
+
+/** Which notebook holds daily notes, and which template they start from. */
+function DailySettings() {
+  const { notebooks, toast } = useStore();
+  const [prefs, setPrefs] = useState<Prefs | null>(null);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  useEffect(() => {
+    api.prefs().then(setPrefs).catch(() => {});
+    api.templates().then(setTemplates).catch(() => {});
+  }, []);
+  const save = async (p: Partial<Prefs>) => {
+    try { setPrefs(await api.savePrefs(p)); toast("Saved"); } catch (e) { toast((e as Error).message); }
+  };
+  if (!prefs) return null;
+  const writable = notebooks.filter((n) => n.role !== "viewer");
+  return (
+    <section className="card pad">
+      <h2><Icon name="calendar" /> Daily notes</h2>
+      <p className="muted">Today in the sidebar (or Ctrl+K, "today") opens one page per day, named by its date, so <code>[[2026-11-30]]</code> links to that day.</p>
+      <div className="row">
+        <label className="grow">Notebook<br />
+          <select value={prefs.dailyNotebook ?? ""} onChange={(e) => void save({ dailyNotebook: e.target.value || null })}>
+            <option value="">Make one called "Daily notes"</option>
+            {writable.map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+          </select>
+        </label>
+        <label className="grow">Template<br />
+          <select value={prefs.dailyTemplate ?? ""} onChange={(e) => void save({ dailyTemplate: e.target.value || null })}>
+            <option value="">A note tagged #template/daily, or the built-in one</option>
+            {templates.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+        </label>
+      </div>
+    </section>
   );
 }
 

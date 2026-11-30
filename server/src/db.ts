@@ -233,6 +233,24 @@ const MIGRATIONS: string[] = [
   ALTER TABLE notes ADD COLUMN position REAL;
   CREATE INDEX notes_parent ON notes(parent_id);
   `,
+  // 9: saved searches, and per-person preferences (e.g. which notebook holds daily notes)
+  `
+  CREATE TABLE saved_searches (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    query TEXT NOT NULL,
+    position REAL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX saved_searches_user ON saved_searches(user_id);
+  CREATE TABLE user_prefs (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

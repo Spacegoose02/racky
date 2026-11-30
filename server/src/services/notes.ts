@@ -5,6 +5,7 @@ import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, 
 import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteShareRole } from "./sharing.js";
 import { setLinks } from "./links.js";
+import { smartSearch } from "./search.js";
 import { forbidden as forbiddenErr } from "../util.js";
 
 export interface NoteRow {
@@ -402,25 +403,9 @@ export function toFtsQuery(q: string): string | null {
   return terms.slice(0, 20).map((t) => `"${t}"*`).join(" ");
 }
 
+/** Search with the smart query syntax (see services/search.ts). Plain words work as before. */
 export function searchNotes(ctx: Ctx, actor: Actor, q: string, opts: { notebookId?: string; limit?: number } = {}) {
-  const fts = toFtsQuery(q);
-  if (!fts) return { results: [] };
-  const binds: unknown[] = [fts, ...readableNoteBinds(actor)];
-  let extra = "";
-  if (opts.notebookId) {
-    extra = " AND n.notebook_id = ?";
-    binds.push(requireNotebook(ctx, actor, opts.notebookId, "read").nb.id);
-  }
-  const limit = Math.min(Math.max(opts.limit ?? 30, 1), 100);
-  const rows = ctx.db
-    .prepare(
-      `SELECT n.*, snippet(notes_fts, 1, '<mark>', '</mark>', '…', 16) AS snippet, bm25(notes_fts, 5.0, 1.0) AS rank
-       FROM notes_fts JOIN notes n ON n.rowid = notes_fts.rowid
-       WHERE notes_fts MATCH ? AND n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()}${extra}
-       ORDER BY rank LIMIT ?`,
-    )
-    .all(...binds, limit) as (NoteRow & { snippet: string })[];
-  return { results: rows.map((r) => ({ ...noteView(ctx, r, { content: false }), snippet: r.snippet })) };
+  return { results: smartSearch(ctx, actor, q, opts).results };
 }
 
 export function listTags(ctx: Ctx, actor: Actor) {

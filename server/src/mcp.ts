@@ -6,6 +6,7 @@ import * as NB from "./services/notebooks.js";
 import * as LK from "./services/links.js";
 import * as N from "./services/notes.js";
 import * as RB from "./services/raccboard.js";
+import * as T from "./services/templates.js";
 import { VERSION } from "./version.js";
 
 const INSTRUCTIONS = `Racky is the user's self-hosted notebook and knowledge base.
@@ -88,7 +89,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
     "search_notes",
     {
       title: "Search notes",
-      description: "Full-text search. Every word must match (prefix match). Returns ids, paths, titles and snippets.",
+      description: "Search notes. Every word must match (prefix match); \"quoted phrase\", -word. Filters: #tag, -#tag, notebook:slug, kind:note|memo|guide, title:word, is:pinned|shared|mine|public, has:attachment|image|link|backlinks|task|open-task|children, after:/before:/updated: (2026-01-31, today, 7d, 2w, 3m), created:30d, in:trash, sort:updated|created|title. Returns ids, paths, titles and snippets.",
       inputSchema: { query: z.string().min(1), notebook: z.string().optional(), limit: z.number().int().min(1).max(50).optional() },
       annotations: readOnly,
     },
@@ -115,6 +116,22 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
         linksTo: r.outgoing.map((l) => (l.note ? { title: l.note.title, path: path(l.note), id: l.note.id } : { title: l.title, missing: true })),
         linkedFrom: r.backlinks.map((b) => ({ title: b.title, path: path(b), id: b.id })),
       });
+    },
+  );
+
+  server.registerTool(
+    "daily_note",
+    {
+      title: "Daily note",
+      description:
+        "The person's daily note for a date (default today, YYYY-MM-DD), with its content. Set create=true to make it if it doesn't exist yet. Add to it with update_note.",
+      inputSchema: { date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), create: z.boolean().optional() },
+      annotations: { readOnlyHint: false, openWorldHint: false, idempotentHint: true },
+    },
+    async ({ date, create }) => {
+      const r = T.dailyNote(ctx, actor, { date }, !!create);
+      if (!r.note) return text({ date: r.date, exists: false });
+      return text({ date: r.date, created: r.created, id: r.note.id, path: `${nbSlugOf(ctx, actor, r.note.notebookId)}/${r.note.slug}`, version: r.note.version, content: r.note.content });
     },
   );
 

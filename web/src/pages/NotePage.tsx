@@ -12,6 +12,8 @@ import { EmojiButton } from "../components/EmojiButton";
 import { buildTree, useTree, type TreeNode } from "../components/PageTree";
 import { Icon } from "../components/Icon";
 import { VisibilityIcon } from "../components/NoteCard";
+import { isDailyNote, isTemplate, useFromTemplate } from "../components/Templates";
+import { DayNav } from "./DailyPage";
 
 type Mode = "write" | "split" | "preview";
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -33,6 +35,8 @@ export function NotePage() {
   noteRef.current = note;
 
   const nb = note ? notebooks.find((n) => n.id === note.notebookId) : undefined;
+  const fromTemplate = useFromTemplate();
+  const useNb = nb && nb.role !== "viewer" ? nb : notebooks.find((n) => n.role === "owner");
   // Notes shared directly with you come with their own access; otherwise the notebook decides.
   const readOnly = note?.access ? note.access === "viewer" : !nb || nb.role === "viewer";
 
@@ -135,6 +139,14 @@ export function NotePage() {
             {nb && <Link to={`/nb/${nb.slug}`}>{nb.title}</Link>}
             {note.ancestors!.map((a) => <span key={a.id}><span className="sep">›</span><Link to={`/n/${a.id}`}>{a.title}</Link></span>)}
           </nav>
+        )}
+        {isDailyNote(note) && <DayNav date={note.slug} />}
+        {isTemplate(note) && (
+          <div className="template-bar">
+            <Icon name="template" size={16} />
+            <span className="grow small">This note is a template. <span className="muted">{"{{date}}"}, {"{{time}}"}, {"{{weekday}}"} and {"{{title}}"} are filled in when you use it.</span></span>
+            {useNb && <button className="btn small primary" onClick={() => void fromTemplate(note.id, useNb.id, note.parentId)}>Use template</button>}
+          </div>
         )}
         <input className="title-input" value={title} readOnly={readOnly} placeholder="Title" onChange={(e) => { setTitle(e.target.value); setState("dirty"); }} />
         <div className={`editor-panes mode-${readOnly ? "preview" : mode}`}>

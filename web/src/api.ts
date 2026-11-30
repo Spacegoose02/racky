@@ -26,6 +26,9 @@ export interface Note {
   /** From GET /notes/:id: the pages above it, top first. */
   ancestors?: { id: string; title: string; slug: string }[];
 }
+export interface SavedSearch { id: string; name: string; query: string; position: number | null; createdAt: string }
+export interface Template extends Note { templateName: string | null }
+export interface Prefs { dailyNotebook: string | null; dailyTemplate: string | null }
 export interface TreePage { id: string; title: string; slug: string; kind: string; pinned: boolean; parentId: string | null; position: number | null; updatedAt: string }
 export interface LinkTarget { id: string; notebookId: string; slug: string; title: string; kind: string; updatedAt: string; pinned?: boolean }
 export interface NoteLinks { outgoing: { title: string; note: LinkTarget | null }[]; backlinks: LinkTarget[] }
@@ -146,6 +149,18 @@ const net = {
 
   search: (q: string, notebook?: string) => request<{ results: Note[] }>("GET", "/search" + qs({ q, notebook })).then((r) => r.results),
   tags: () => request<{ tags: { tag: string; count: number }[] }>("GET", "/tags").then((r) => r.tags),
+  savedSearches: () => request<{ searches: SavedSearch[] }>("GET", "/searches").then((r) => r.searches),
+  saveSearch: (b: { name: string; query: string; position?: number | null }) => request<SavedSearch>("POST", "/searches", b),
+  updateSavedSearch: (id: string, b: Partial<{ name: string; query: string; position: number | null }>) => request<SavedSearch>("PATCH", `/searches/${id}`, b),
+  deleteSavedSearch: (id: string) => request<void>("DELETE", `/searches/${id}`),
+  templates: () => request<{ templates: Template[] }>("GET", "/templates").then((r) => r.templates),
+  fromTemplate: (b: { templateId: string; notebookId: string; title?: string; parentId?: string | null; date?: string; time?: string }) =>
+    request<Note>("POST", "/notes/from-template", b),
+  daily: (date: string, time?: string) => request<{ note: Note; created: boolean; date: string }>("POST", "/daily", { date, time }),
+  findDaily: (date: string) => request<{ note: Note | null; date: string }>("GET", "/daily" + qs({ date })),
+  dailyDays: (month?: string) => request<{ notebookId: string | null; days: { date: string; id: string }[] }>("GET", "/daily" + qs({ month })),
+  prefs: () => request<Prefs>("GET", "/me/prefs"),
+  savePrefs: (b: Partial<Prefs>) => request<Prefs>("PUT", "/me/prefs", b),
 
   resolve: (title: string, from?: string) => request<{ note: LinkTarget | null }>("GET", "/resolve" + qs({ title, from })).then((r) => r.note),
   links: (id: string) => request<NoteLinks>("GET", `/notes/${id}/links`),
@@ -299,7 +314,7 @@ export const api = {
   resolve: (title: string, from?: string) => orLocal(() => net.resolve(title, from), () => offlineRead.resolve(title, from)),
   links: (id: string) => orLocal(() => net.links(id), () => offlineRead.links(id)),
   tree: (notebookId: string) => orLocal(() => net.tree(notebookId), () => offlineRead.tree(notebookId)),
-  search: (q: string, notebook?: string) => orLocal(() => net.search(q, notebook), () => offlineRead.search(q, notebook)),
+  search: (q: string, notebook?: string) => orLocal(() => net.search(q, notebook), () => offlineRead.search(q, notebook, myId)),
   createNote: (b: Parameters<typeof net.createNote>[0]) =>
     orLocal(() => net.createNote(b), async () => { const n = await createLocal(b, myId); void syncOfflineNow(); return n; }, offlineEnabled ? (n) => remember([n]) : undefined),
   updateNote: (id: string, b: Parameters<typeof net.updateNote>[1]) =>

@@ -5,6 +5,7 @@ import { Icon } from "./Icon";
 import { NotebookDialog } from "./NotebookDialog";
 import { CommandPalette } from "./CommandPalette";
 import { PageTree } from "./PageTree";
+import { useSavedSearches } from "./SavedSearches";
 import { syncOfflineNow } from "../api";
 import type { OfflineStatus } from "../offline";
 
@@ -35,6 +36,7 @@ export function Layout() {
   const nav = useNavigate();
   const searchRef = useRef<HTMLInputElement>(null);
   const activeTag = params.get("tag");
+  const saved = useSavedSearches();
 
   useEffect(() => setOpen(false), [loc.pathname, loc.search]);
 
@@ -89,10 +91,20 @@ export function Layout() {
         </form>
         <nav>
           <NavLink to="/" end className={({ isActive }) => `side-link ${isActive && !activeTag && !params.get("pinned") && !params.get("shared") ? "active" : ""}`}><Icon name="home" size={16} /> All notes</NavLink>
+          <NavLink to="/today" className="side-link"><Icon name="calendar" size={16} /> Today</NavLink>
           <NavLink to="/?pinned=true" className={() => `side-link ${params.get("pinned") ? "active" : ""}`}><Icon name="pin" size={16} /> Pinned</NavLink>
           <NavLink to="/kb" className="side-link"><Icon name="graph" size={16} /> Knowledge base</NavLink>
           <NavLink to="/trash" className="side-link"><Icon name="trash" size={16} /> Trash</NavLink>
           <NavLink to="/settings" className="side-link"><Icon name="gear" size={16} /> Settings</NavLink>
+        </nav>
+        {saved.length > 0 && <div className="side-head">Saved searches</div>}
+        <nav>
+          {saved.map((s) => (
+            <Link key={s.id} to={`/search?q=${encodeURIComponent(s.query)}`} title={s.query}
+              className={`side-link ${loc.pathname === "/search" && params.get("q") === s.query ? "active" : ""}`}>
+              <Icon name="filter" size={15} /> <span className="ellipsis">{s.name}</span>
+            </Link>
+          ))}
         </nav>
         <div className="side-head">Notebooks <button className="icon-btn" title="New notebook" onClick={() => setDialog(true)}><Icon name="plus" size={16} /></button></div>
         <nav>
