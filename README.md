@@ -11,6 +11,7 @@ notes to Raccboard cards both ways.
 - **Run it on Unraid:** one command, see [docs/deploy-unraid.md](docs/deploy-unraid.md)
 - **Desktop and Android apps:** [docs/apps.md](docs/apps.md)
 - **API:** [docs/API.md](docs/API.md) · **AI agents (MCP):** [docs/mcp.md](docs/mcp.md)
+- **Writing (/ menu, callouts, columns, embeds, keys):** [docs/writing.md](docs/writing.md)
 - **Developers and agents:** [Handoff.md](Handoff.md)
 
 ```bash

@@ -12,6 +12,7 @@ import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import type { Nodes, Parents, PhrasingContent, RootContent } from "mdast";
 import { attachmentBlob, serverOrigin } from "./api";
+import { CALLOUTS } from "./blocks";
 
 type Marks = { bold?: boolean; italics?: boolean; strike?: boolean; code?: boolean };
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
@@ -114,6 +115,13 @@ async function blocks(nodes: RootContent[], c: Ctx, opts: { level?: number; orde
 }
 
 export async function markdownToDocx(markdown: string, title: string): Promise<Blob> {
+  // Callouts and toggles ("> [!tip] Title") become a bold first line; columns just stack.
+  markdown = markdown.replace(/^((?:>[ \t]?)+)\[!([a-zA-Z-]+)\][+-]?[ \t]*(.*)$/gm, (_all, q: string, type: string, title: string) => {
+    if (type.toLowerCase() === "columns") return q.trimEnd();
+    const c = CALLOUTS[type.toLowerCase()];
+    const label = title || c?.label || type;
+    return `${q}**${c?.icon ? c.icon + " " : ""}${label}**`;
+  });
   const tree = fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as Nodes & { children: RootContent[] };
   const children = await blocks(tree.children, { listInstance: 0 });
   const doc = new Document({

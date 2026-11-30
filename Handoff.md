@@ -231,8 +231,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    placeholders, "From template" on notebook pages and in Ctrl+K, `/today` and `/daily/<date>` with day navigation,
    Settings > Daily notes, MCP `daily_note`); comments and @mentions (done: `services/comments.ts`,
    `note_comments` + `notifications` tables, comments side panel with quotes and resolve, `@` suggestions in every
-   editor, `/inbox` with an unread badge, MCP `list_comments`/`add_comment`); block editor with a `/` menu (next)
-   (callouts, toggles, embeds, columns) on top of markdown.
+   editor, `/inbox` with an unread badge, MCP `list_comments`/`add_comment`); block editor with a `/` menu (done:
+   `web/src/blocks.ts` renders `> [!type]` callouts, `[!toggle]`, `[!columns]` and link-only lines as embeds;
+   the `/` menu lives in `useSuggest`, editor keys in `editorKeys.ts`; see docs/writing.md). All plain markdown.
 5. **Knowledge base**: graph view of links; search inside attachments (PDF text, OCR for images);
    versioned doc sites for setup guides (theme, custom domain, table of contents).
 6. **Database views**: notes as table, board or calendar with custom properties.

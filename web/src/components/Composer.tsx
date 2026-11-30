@@ -20,7 +20,7 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const { handlers, uploading, dragging, pick } = useUploads(ref, text, setText, { onError: toast });
-  const suggest = useSuggest(ref, text, setText);
+  const suggest = useSuggest(ref, text, setText, { slash: true, onAction: pick });
 
   useEffect(() => { if (notebookId) setNb(notebookId); }, [notebookId]);
   // Text shared into the app (Android share menu) lands here.

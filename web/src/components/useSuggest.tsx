@@ -1,18 +1,23 @@
 import { useState, type KeyboardEvent, type RefObject } from "react";
 import { api } from "../api";
+import { filterSlash, slashItems } from "../blocks";
 import { loadEmoji, rememberEmoji, searchEmoji, withTone, type Emoji, type EmojiGroup } from "../emoji";
 
-type Item = { key: string; label: string; hint: string; insert: string };
+type Item = { key: string; label: string; hint: string; insert: string; action?: "upload" };
 
 /**
  * Suggestions while typing in a markdown textarea:
  *  - [[ suggests page titles (inserts "Title]]"),
  *  - :name suggests emoji (inserts the emoji),
- *  - @name suggests people (inserts "@username ").
+ *  - @name suggests people (inserts "@username "),
+ *  - / at the start of a line opens the block menu (headings, callouts, toggles, columns, tables…).
  * Arrow keys move, Enter or Tab inserts, Escape closes.
  */
-export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: string, edit: (v: string) => void, opts: { selfId?: string; wiki?: boolean } = {}) {
-  const [query, setQuery] = useState<{ kind: "wiki" | "emoji" | "people"; q: string; start: number } | null>(null);
+export function useSuggest(
+  ref: RefObject<HTMLTextAreaElement | null>, content: string, edit: (v: string) => void,
+  opts: { selfId?: string; wiki?: boolean; slash?: boolean; onAction?: (action: "upload") => void } = {},
+) {
+  const [query, setQuery] = useState<{ kind: "wiki" | "emoji" | "people" | "slash"; q: string; start: number } | null>(null);
   const [people, setPeople] = useState<{ id: string; username: string; displayName: string | null }[] | null>(null);
   const [titles, setTitles] = useState<{ id: string; title: string; nb: string }[] | null>(null);
   const [emoji, setEmoji] = useState<EmojiGroup[] | null>(null);
@@ -30,6 +35,12 @@ export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: 
         setTitles([]);
         api.kb().then((kb) => setTitles(kb.notebooks.flatMap((b) => b.notes.map((n) => ({ id: n.id, title: n.title, nb: b.title }))))).catch(() => {});
       }
+      return;
+    }
+    const sl = opts.slash ? before.match(/(?:^|\n)[ \t]*\/([\w-]{0,20})$/) : null;
+    if (sl) {
+      setQuery({ kind: "slash", q: sl[1]!, start: el.selectionStart - sl[1]!.length - 1 });
+      setSel(0);
       return;
     }
     const at = before.match(/(?:^|[\s(])@([a-zA-Z0-9._-]{0,40})$/);
@@ -58,6 +69,8 @@ export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: 
       .sort((a, b) => Number(b.title.toLowerCase().startsWith(q)) - Number(a.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title))
       .slice(0, 8)
       .map((t) => ({ key: t.id, label: t.title, hint: t.nb, insert: t.title + "]]" }));
+  } else if (query?.kind === "slash") {
+    items = filterSlash(slashItems(), query.q).slice(0, 12).map((it) => ({ key: it.id, label: it.label, hint: it.hint, insert: it.insert ?? "", action: it.action }));
   } else if (query?.kind === "people") {
     const q = query.q.toLowerCase();
     items = (people ?? [])
@@ -78,10 +91,19 @@ export function useSuggest(ref: RefObject<HTMLTextAreaElement | null>, content: 
     const end = el.selectionStart;
     const after = content.slice(end);
     const rest = query.kind === "wiki" && after.startsWith("]]") ? after.slice(2) : query.kind === "emoji" && after.startsWith(":") ? after.slice(1) : after;
-    edit(content.slice(0, query.start) + item.insert + rest);
-    if (query.kind === "emoji") rememberEmoji(item.insert);
+    if (item.action) {
+      edit(content.slice(0, query.start) + rest);
+      setQuery(null);
+      requestAnimationFrame(() => { el.focus(); el.setSelectionRange(query.start, query.start); });
+      opts.onAction?.(item.action);
+      return;
+    }
+    const caret = item.insert.indexOf("‸");
+    const insert = item.insert.replace("‸", "");
+    edit(content.slice(0, query.start) + insert + rest);
+    if (query.kind === "emoji") rememberEmoji(insert);
     setQuery(null);
-    const pos = query.start + item.insert.length;
+    const pos = query.start + (caret >= 0 ? caret : insert.length);
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(pos, pos); });
   };
 

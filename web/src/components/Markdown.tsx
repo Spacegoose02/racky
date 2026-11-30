@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { attachmentBlob, auth, fileUrl, offlineEnabled } from "../api";
 import { slugify } from "../util";
 import { WIKI_RE, wikiHref } from "../wikilinks";
+import { rehypeBlocks } from "../blocks";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
@@ -187,7 +188,7 @@ export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor
     <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[[rehypeWiki, { from: notebookId, href: hrefFor }], rehypeTags, rehypeKatex, [rehypeHighlight, { detect: false }]]}
+        rehypePlugins={[rehypeBlocks, [rehypeWiki, { from: notebookId, href: hrefFor }], rehypeTags, rehypeKatex, [rehypeHighlight, { detect: false }]]}
         components={components}
       >
         {children}

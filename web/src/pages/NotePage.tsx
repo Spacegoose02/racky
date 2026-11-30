@@ -15,6 +15,7 @@ import { VisibilityIcon } from "../components/NoteCard";
 import { isDailyNote, isTemplate, useFromTemplate } from "../components/Templates";
 import { DayNav } from "./DailyPage";
 import { CommentsPanel } from "../components/Comments";
+import { editorShortcut } from "../editorKeys";
 
 type Mode = "write" | "split" | "preview";
 type SaveState = "saved" | "dirty" | "saving" | "error";
@@ -111,8 +112,8 @@ export function NotePage() {
   }, [save, state]);
 
   const edit = (v: string) => { setContent(v); setState("dirty"); };
-  const wiki = useSuggest(ref, content, edit, { selfId: note?.id });
   const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
+  const wiki = useSuggest(ref, content, edit, { selfId: note?.id, slash: true, onAction: pick });
 
   const patch = async (p: Parameters<typeof api.updateNote>[1]) => {
     if (!note) return;
@@ -175,10 +176,11 @@ export function NotePage() {
               onSelect={(e) => wiki.update(e.currentTarget)}
               onBlur={() => setTimeout(wiki.close, 150)}
               spellCheck
-              placeholder="Write in markdown. Paste or drop images and files."
+              placeholder="Write in markdown. Type / for blocks (callouts, toggles, columns, tables…). Paste or drop images and files."
               {...handlers}
               onKeyDown={(e) => {
                 if (wiki.onKey(e)) return;
+                if (editorShortcut(e, edit)) return;
                 if (e.key === "Tab") {
                   // Tab indents instead of leaving the editor.
                   e.preventDefault();
