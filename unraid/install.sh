@@ -76,10 +76,14 @@ elif [ "${SKIP_BUILD:-0}" != "1" ]; then
   SRC="$(mktemp -d)"
   trap 'rm -rf "$SRC"' EXIT
   say "Downloading $REPO ($BRANCH)…"
-  AUTH=()
-  [ -n "${FORGEJO_TOKEN:-}" ] && AUTH=(-H "Authorization: token $FORGEJO_TOKEN")
-  curl -fsSL "${AUTH[@]}" "$REPO/archive/$BRANCH.tar.gz" | tar -xz -C "$SRC" --strip-components=1 \
-    || die "Couldn't download the code. If the repo is private, run with FORGEJO_TOKEN=<token>."
+  # Public repos download without a token (a package-only token gets a 403 here).
+  # The token is only tried if the plain download fails, e.g. for a private repo.
+  ARCHIVE="$REPO/archive/$BRANCH.tar.gz"
+  if ! curl -fsSL "$ARCHIVE" -o "$SRC/src.tar.gz"; then
+    [ -n "${FORGEJO_TOKEN:-}" ] && curl -fsSL -H "Authorization: token $FORGEJO_TOKEN" "$ARCHIVE" -o "$SRC/src.tar.gz" \
+      || die "Couldn't download the code. For a private repo, use a FORGEJO_TOKEN with repository read access."
+  fi
+  tar -xzf "$SRC/src.tar.gz" -C "$SRC" --strip-components=1 && rm -f "$SRC/src.tar.gz"
   say "Building the image (takes a minute or two the first time)…"
   docker build -t "$IMAGE" ${BUILD_ARGS:-} "$SRC"
   if [ "${PUBLISH:-0}" = "1" ]; then
