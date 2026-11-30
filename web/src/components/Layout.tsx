@@ -77,6 +77,7 @@ export function Layout() {
         <nav>
           <NavLink to="/" end className={({ isActive }) => `side-link ${isActive && !activeTag && !params.get("pinned") && !params.get("shared") ? "active" : ""}`}><Icon name="home" size={16} /> All notes</NavLink>
           <NavLink to="/?pinned=true" className={() => `side-link ${params.get("pinned") ? "active" : ""}`}><Icon name="pin" size={16} /> Pinned</NavLink>
+          <NavLink to="/kb" className="side-link"><Icon name="graph" size={16} /> Knowledge base</NavLink>
           <NavLink to="/trash" className="side-link"><Icon name="trash" size={16} /> Trash</NavLink>
           <NavLink to="/settings" className="side-link"><Icon name="gear" size={16} /> Settings</NavLink>
         </nav>

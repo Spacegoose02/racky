@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Note } from "../api";
 import { useStore } from "../store";
 import { useUploads } from "./useUploads";
+import { useSuggest } from "./useSuggest";
+import { EmojiButton } from "./EmojiButton";
 import { Icon } from "./Icon";
 
 const DRAFT_KEY = "racky.draft";
@@ -18,6 +20,7 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const { handlers, uploading, dragging, pick } = useUploads(ref, text, setText, { onError: toast });
+  const suggest = useSuggest(ref, text, setText);
 
   useEffect(() => { if (notebookId) setNb(notebookId); }, [notebookId]);
   useEffect(() => { if (!nb && writable[0]) setNb(writable[0].id); }, [nb, writable]);
@@ -53,15 +56,19 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
         ref={ref}
         value={text}
         placeholder="Any thoughts…  #tags, markdown, paste or drop files"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => { setText(e.target.value); suggest.update(e.target); }}
+        onBlur={() => setTimeout(suggest.close, 150)}
         onPaste={handlers.onPaste}
         onKeyDown={(e) => {
+          if (suggest.onKey(e)) return;
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
         }}
         rows={3}
       />
+      {suggest.box}
       <div className="composer-bar">
         <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>
+        <EmojiButton target={ref} value={text} onChange={setText} />
         <button className={`icon-btn ${pinned ? "on" : ""}`} title="Pin" onClick={() => setPinned(!pinned)}><Icon name="pin" /></button>
         {!notebookId && (
           <select value={nb} onChange={(e) => { setNb(e.target.value); localStorage.setItem("racky.lastNotebook", e.target.value); }} title="Notebook">

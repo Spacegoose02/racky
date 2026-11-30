@@ -103,10 +103,11 @@ npm run build && node server/dist/index.js   # serves web/dist too
 ## Data model (short)
 
 `users`, `api_tokens`, `notebooks` (globally unique `slug`, `visibility` private|shared|public),
-`notebook_members` (viewer|editor, no endpoints yet), `notes` (`slug` unique per notebook,
+`notebook_members` (viewer|editor), `notes` (`slug` unique per notebook,
 `kind` note|memo|guide, `visibility` inherit|private|public, `version`, `seq`),
 `note_revisions`, `note_tags` (parsed from `#tags` in content, nested `#a/b`),
-`attachments`, `notes_fts`.
+`attachments`, `notes_fts`, `note_shares` (direct note sharing), `note_links` (id links) and
+`note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -205,12 +206,12 @@ Known rough edges in the web app:
 
 1. **Deploy**: Racky runs on Unraid via install.sh. Next: runner or PUBLISH=1 so the Docker tab manages it; then NPM + Tinyauth for notes.sgiu.net.
 2. ~~Web app~~ done.
-3. **Sharing**: endpoints for `notebook_members`, share with users, public page theme for setup guides.
+3. ~~Sharing~~ done (notebooks and single notes). Still to do: a public page theme for setup guides.
 4. ~~MCP server~~ done.
 5. ~~Export~~ done (zip per notebook). Still to do: a full restore guide.
 6. **Tauri 2 apps**: in progress (docs/apps.md). Next: Android share-to-Racky, offline attachments, CI builds of the installers.
 7. ~~Integrations~~ done. Later: direct OneNote import through Microsoft Graph, Raccboard webhooks for instant status.
-8. **Knowledge base** built from notebooks.
+8. ~~Knowledge base~~ done: `[[wiki links]]`, backlinks, `/kb` overview, `[[` autocomplete, MCP `note_links`.
 
 ## Open questions for the owner
 

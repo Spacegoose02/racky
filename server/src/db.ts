@@ -192,6 +192,20 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX note_shares_user ON note_shares(user_id);
   `,
+  // 6: knowledge base links between notes ([[wiki links]] and internal note links)
+  `
+  CREATE TABLE note_links (
+    from_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    to_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    PRIMARY KEY (from_id, to_id)
+  );
+  CREATE INDEX note_links_to ON note_links(to_id);
+  CREATE TABLE note_link_titles (
+    from_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    title TEXT NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (from_id, title)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

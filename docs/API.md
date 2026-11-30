@@ -104,6 +104,18 @@ curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: image/png" \
 | GET | `/tags` | `[{ tag, count }]` |
 | GET | `/sync?since=0&limit=500` | `{ notebooks, notes, cursor, more }`, see Handoff.md |
 
+## Knowledge base
+Link notes with `[[Page title]]`, `[[Page title|label]]`, `[[Page title#Heading]]` or `[[notebook/slug]]`.
+Links are stored by title and resolved when read, so a link to a page nobody has written yet connects
+as soon as it exists. Markdown links to `/n/<id>` count too. Everything is filtered to what the reader can see.
+
+| GET | `/kb` | `{ notebooks: [{ id, title, slug, description, mine, notes }], recent, mostLinked, wanted, tags, total }` (memos are left out) |
+|---|---|---|
+| GET | `/resolve?title=Garden%20plan&from=<notebookId>` | `{ note }` or `{ note: null }`. Title first, then address; the `from` notebook wins ties |
+| GET | `/notes/:id/links` | `{ outgoing: [{ title, note \| null }], backlinks: [note] }` |
+
+MCP: `note_links` returns the same for a note id or `notebook/slug`.
+
 ## Import and export
 | GET | `/notebooks/:id/export` | zip: `notebook.json`, `notes/<slug>.md` (front matter), `attachments/<id>/<file>` |
 |---|---|---|

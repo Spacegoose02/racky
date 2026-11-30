@@ -10,6 +10,8 @@
 import type { Note, Notebook, User } from "./api";
 
 type Patch = Partial<Pick<Note, "content" | "title" | "slug" | "pinned" | "kind" | "visibility" | "notebookId">>;
+import { extractLinks, slugify } from "./wikilinks";
+
 export type Op =
   | { kind: "create"; id: string; body: { notebookId: string; content: string; title?: string; kind?: Note["kind"]; pinned?: boolean; visibility?: Note["visibility"] } }
   | { kind: "update"; id: string; patch: Patch; baseVersion: number }
@@ -150,7 +152,57 @@ const local = {
       });
   },
   async me() { return meta.get<{ user: User; via: string; scope: string }>("me"); },
+  /** Same rules as the server: title, then address; the linking note's notebook wins. */
+  async resolve(title: string, from?: string): Promise<LinkTarget | null> {
+    const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt);
+    return findTitle(notes, await all<Notebook>("notebooks"), title, from);
+  },
+  async links(id: string) {
+    const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt);
+    const nbs = await all<Notebook>("notebooks");
+    const note = notes.find((n) => n.id === id);
+    if (!note) return undefined;
+    const { titles, ids } = extractLinks(note.content ?? "");
+    const seen = new Set<string>();
+    const outgoing: { title: string; note: LinkTarget | null }[] = [];
+    for (const t of titles.sort((a, b) => a.localeCompare(b))) {
+      const target = findTitle(notes, nbs, t, note.notebookId);
+      if (target?.id === id || (target && seen.has(target.id))) continue;
+      if (target) seen.add(target.id);
+      outgoing.push({ title: t, note: target });
+    }
+    for (const i of ids) {
+      const n = notes.find((x) => x.id === i);
+      if (n && !seen.has(n.id) && n.id !== id) { seen.add(n.id); outgoing.push({ title: n.title, note: target(n) }); }
+    }
+    const backlinks = notes
+      .filter((n) => n.id !== id)
+      .filter((n) => {
+        const l = extractLinks(n.content ?? "");
+        return l.ids.includes(id) || l.titles.some((t) => findTitle(notes, nbs, t, n.notebookId)?.id === id);
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .map(target);
+    return { outgoing, backlinks };
+  },
 };
+
+export interface LinkTarget { id: string; notebookId: string; slug: string; title: string; kind: string; updatedAt: string }
+const target = (n: Note): LinkTarget => ({ id: n.id, notebookId: n.notebookId, slug: n.slug, title: n.title, kind: n.kind, updatedAt: n.updatedAt });
+function findTitle(notes: Note[], nbs: Notebook[], title: string, from?: string): LinkTarget | null {
+  const t = title.trim();
+  if (!t) return null;
+  const scoped = t.match(/^([^/]+)\/(.+)$/);
+  if (scoped) {
+    const nb = nbs.find((b) => b.slug === slugify(scoped[1]!) || b.id === scoped[1]);
+    const hit = nb && notes.find((n) => n.notebookId === nb.id && (n.slug === slugify(scoped[2]!) || n.title.toLowerCase() === scoped[2]!.trim().toLowerCase()));
+    if (hit) return target(hit);
+  }
+  const low = t.toLowerCase(), slug = slugify(t);
+  const rank = (n: Note) => (n.title.toLowerCase() === low ? 2 : 0) + (n.notebookId === from ? 1 : 0);
+  const hits = notes.filter((n) => n.title.toLowerCase() === low || n.slug === slug).sort((a, b) => rank(b) - rank(a) || b.updatedAt.localeCompare(a.updatedAt));
+  return hits[0] ? target(hits[0]) : null;
+}
 export { local as offlineRead };
 export const saveMe = (m: { user: User; via: string; scope: string }) => meta.set("me", m);
 /** Keep a note the server just returned (e.g. after opening it). */

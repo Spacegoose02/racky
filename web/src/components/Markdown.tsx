@@ -8,6 +8,7 @@ import "katex/dist/katex.min.css";
 import { Link } from "react-router-dom";
 import { auth, fileUrl } from "../api";
 import { slugify } from "../util";
+import { WIKI_RE, wikiHref } from "../wikilinks";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
@@ -67,6 +68,28 @@ function rehypeTags() {
   return (tree: HNode) => walk(tree);
 }
 
+/** rehype plugin: [[Title]], [[Title|label]] and [[Title#heading]] become links that open the note by title. */
+function rehypeWiki(opts: { from?: string; href?: (title: string) => string } = {}) {
+  const walk = (node: HNode) => {
+    if (!node.children || ["code", "pre", "a"].includes(node.tagName ?? "")) return;
+    const out: HNode[] = [];
+    for (const child of node.children) {
+      if (child.type !== "text" || !child.value?.includes("[[")) { walk(child); out.push(child); continue; }
+      let last = 0;
+      const text = child.value;
+      for (const m of text.matchAll(WIKI_RE)) {
+        if (m.index! > last) out.push({ type: "text", value: text.slice(last, m.index) });
+        const label = m[3]?.trim() || (m[2]?.trim() ? `${m[1]!.trim()} › ${m[2].trim()}` : m[1]!.trim());
+        out.push({ type: "element", tagName: "a", properties: { href: opts.href ? opts.href(m[1]!.trim()) : wikiHref(m[1]!, opts.from, m[2]), className: ["wiki"] }, children: [{ type: "text", value: label }] });
+        last = m.index! + m[0].length;
+      }
+      if (last < text.length) out.push({ type: "text", value: text.slice(last) });
+    }
+    node.children = out;
+  };
+  return (tree: HNode) => walk(tree);
+}
+
 let mermaidId = 0;
 function Mermaid({ code }: { code: string }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -101,6 +124,10 @@ interface Props {
   children: string;
   /** Called with the new markdown when a task-list checkbox is clicked. */
   onToggleTask?: (next: string) => void;
+  /** Notebook of the note being shown: [[links]] prefer notes in it. */
+  notebookId?: string;
+  /** Where a [[link]] goes, for pages outside the app (public pages). */
+  wikiHref?: (title: string) => string;
 }
 
 /** Flip the n-th "- [ ]" / "- [x]" in the markdown (ignores fenced code). */
@@ -119,7 +146,7 @@ export function toggleTask(md: string, index: number): string {
     .join("\n");
 }
 
-export function Markdown({ children, onToggleTask }: Props) {
+export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor }: Props) {
   let taskIndex = 0;
   const components: Components = {
     h1: ({ children: c }) => <h1 id={slugify(textOf(c))}>{c}</h1>,
@@ -155,7 +182,7 @@ export function Markdown({ children, onToggleTask }: Props) {
     <div className="md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeTags, rehypeKatex, [rehypeHighlight, { detect: false }]]}
+        rehypePlugins={[[rehypeWiki, { from: notebookId, href: hrefFor }], rehypeTags, rehypeKatex, [rehypeHighlight, { detect: false }]]}
         components={components}
       >
         {children}

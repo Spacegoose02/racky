@@ -51,6 +51,12 @@ describe("mcp", () => {
 
     const hist = JSON.parse(textOf(await c.callTool({ name: "note_history", arguments: { note: "racky/agents-md" } })));
     expect(hist.map((h: any) => h.source)).toEqual(["mcp", "mcp"]);
+
+    await c.callTool({ name: "append_note", arguments: { note: "racky/decisions", text: "See [[AGENTS.md]] and [[Roadmap]]" } });
+    const links = JSON.parse(textOf(await c.callTool({ name: "note_links", arguments: { note: "racky/decisions" } })));
+    expect(links.linksTo).toEqual([{ title: "AGENTS.md", path: "racky/agents-md", id: expect.any(String) }, { title: "Roadmap", missing: true }]);
+    const back = JSON.parse(textOf(await c.callTool({ name: "note_links", arguments: { note: "racky/agents-md" } })));
+    expect(back.linkedFrom.map((b: any) => b.path)).toEqual(["racky/decisions"]);
     await c.close();
   });
 

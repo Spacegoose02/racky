@@ -95,6 +95,7 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
       ) : (
         <div onDoubleClick={() => canWrite && nav(`/n/${note.id}`)}>
           <Markdown
+            notebookId={note.notebookId}
             onToggleTask={canWrite ? async (next) => {
               // Tasks are toggled against the full text, never the excerpt.
               if (full === null) { const c = await loadFull(); if (c !== excerpt) { toast("Open the note to tick tasks"); return; } }

@@ -4,6 +4,7 @@ import { nextSeq } from "../db.js";
 import { badRequest, deriveTitle, extractTags, forbidden, newId, notFound, now, slugify } from "../util.js";
 import { READABLE_NOTE_SQL, readableNoteBinds, requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteShareRole } from "./sharing.js";
+import { setLinks } from "./links.js";
 import { forbidden as forbiddenErr } from "../util.js";
 
 export interface NoteRow {
@@ -170,6 +171,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
       );
     setTags(ctx, id, input.content);
     claimAttachments(ctx, id, actor.user.id, input.content);
+    setLinks(ctx, id, input.content);
     addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
   })();
   return noteView(ctx, rawNote(ctx, id)!);
@@ -266,6 +268,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
     if (textChanged) {
       setTags(ctx, note.id, content);
       claimAttachments(ctx, note.id, actor.user.id, content);
+      setLinks(ctx, note.id, content);
       addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
     }
   })();

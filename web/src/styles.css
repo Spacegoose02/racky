@@ -326,3 +326,55 @@ a.chip:hover { color: var(--text); text-decoration: none; }
 .people select { width: auto; }
 .people .row { flex-wrap: wrap; }
 .form-grid label.check { flex-direction: row; align-items: center; gap: 8px; color: var(--text); }
+
+/* Knowledge base */
+.md a.wiki, a.wiki { border-bottom: 1px dashed var(--accent); }
+a.wiki.missing { color: var(--muted); border-bottom-color: var(--muted); font-style: italic; }
+.link-list { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 4px; font-size: 0.92rem; }
+.editor-main { position: relative; }
+.wiki-suggest {
+  position: absolute; left: 16px; bottom: 24px; z-index: 20; min-width: 260px; max-width: 420px;
+  list-style: none; margin: 0; padding: 4px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.wiki-suggest li { padding: 6px 10px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; gap: 12px; }
+.wiki-suggest li.on, .wiki-suggest li:hover { background: var(--panel-2); }
+.kb-hint { margin-top: -4px; }
+.kb-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.kb-filter { width: 100%; margin-bottom: 12px; }
+.kb-book { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.kb-book h2 { font-size: 1.05rem; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
+.kb-book h2 a { color: inherit; display: inline-flex; align-items: center; gap: 6px; }
+.kb-book ul, .kb-box ul { list-style: none; padding: 0; margin: 0; columns: 2 220px; column-gap: 20px; }
+.kb-box ul { columns: 1; }
+.kb-book li, .kb-box li { padding: 3px 0; break-inside: avoid; display: flex; align-items: center; gap: 6px; }
+.kb-box { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.kb-box h3 { margin: 0 0 8px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.badge { font-size: 0.7rem; padding: 1px 7px; border-radius: 99px; background: var(--panel-2); color: var(--muted); font-weight: 500; }
+.empty-page { max-width: 520px; margin: 48px auto; text-align: center; display: grid; gap: 12px; justify-items: center; }
+@media (max-width: 900px) { .kb-grid { grid-template-columns: 1fr; } }
+
+/* Emoji */
+.composer { position: relative; }
+.composer .wiki-suggest { top: auto; bottom: 52px; }
+.emoji-anchor { position: relative; display: inline-flex; }
+.emoji-picker {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 352px; max-width: calc(100vw - 24px);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.emoji-anchor.right .emoji-picker { left: auto; right: 0; }
+.emoji-top { display: flex; gap: 6px; padding: 8px; align-items: center; border-bottom: 1px solid var(--border); }
+.emoji-top input { flex: 1; min-width: 0; }
+.emoji-tones { display: flex; }
+.emoji-tones button { background: none; border: 0; padding: 2px; font-size: 15px; opacity: 0.45; cursor: pointer; border-radius: 6px; }
+.emoji-tones button.on { opacity: 1; background: var(--panel-2); }
+.emoji-tabs { display: flex; justify-content: space-between; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.emoji-tabs button { background: none; border: 0; font-size: 18px; padding: 4px; border-radius: 6px; cursor: pointer; }
+.emoji-tabs button:hover { background: var(--panel-2); }
+.emoji-grid { height: 280px; overflow-y: auto; padding: 4px 8px 8px; }
+.emoji-grid h4 { margin: 8px 2px 4px; font-size: 0.75rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.emoji-cells { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); }
+.emoji-cells button { background: none; border: 0; font-size: 22px; line-height: 1; padding: 6px 0; border-radius: 8px; cursor: pointer; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
+.emoji-cells button:hover { background: var(--panel-2); }
+.emoji-foot { padding: 6px 10px; border-top: 1px solid var(--border); }

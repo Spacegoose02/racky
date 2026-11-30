@@ -22,6 +22,16 @@ export interface Note {
   /** From GET /notes/:id: your access to this note. */
   access?: "owner" | "editor" | "viewer";
 }
+export interface LinkTarget { id: string; notebookId: string; slug: string; title: string; kind: string; updatedAt: string; pinned?: boolean }
+export interface NoteLinks { outgoing: { title: string; note: LinkTarget | null }[]; backlinks: LinkTarget[] }
+export interface KnowledgeBase {
+  notebooks: { id: string; title: string; slug: string; description: string; mine: boolean; notes: LinkTarget[] }[];
+  recent: LinkTarget[];
+  mostLinked: (LinkTarget & { links: number })[];
+  wanted: { title: string; count: number }[];
+  tags: { tag: string; count: number }[];
+  total: number;
+}
 export interface Person { id: string; username: string; displayName: string | null }
 export type ShareRole = "viewer" | "editor";
 export interface Member extends Person { role: ShareRole }
@@ -125,6 +135,10 @@ const net = {
 
   search: (q: string, notebook?: string) => request<{ results: Note[] }>("GET", "/search" + qs({ q, notebook })).then((r) => r.results),
   tags: () => request<{ tags: { tag: string; count: number }[] }>("GET", "/tags").then((r) => r.tags),
+
+  resolve: (title: string, from?: string) => request<{ note: LinkTarget | null }>("GET", "/resolve" + qs({ title, from })).then((r) => r.note),
+  links: (id: string) => request<NoteLinks>("GET", `/notes/${id}/links`),
+  kb: () => request<KnowledgeBase>("GET", "/kb"),
 
   account: () => request<Account>("GET", "/me/account"),
   changePassword: (password: string, current?: string) => request<void>("PUT", "/me/password", { password, current }),
@@ -241,6 +255,8 @@ export const api = {
   notes: (f: Parameters<typeof net.notes>[0]) => orLocal(() => net.notes(f), () => offlineRead.notes(f)),
   note: (id: string) => orLocal(() => net.note(id), () => offlineRead.note(id), offlineEnabled ? (n) => remember([n]) : undefined),
   tags: () => orLocal(net.tags, offlineRead.tags),
+  resolve: (title: string, from?: string) => orLocal(() => net.resolve(title, from), () => offlineRead.resolve(title, from)),
+  links: (id: string) => orLocal(() => net.links(id), () => offlineRead.links(id)),
   search: (q: string, notebook?: string) => orLocal(() => net.search(q, notebook), () => offlineRead.search(q, notebook)),
   createNote: (b: Parameters<typeof net.createNote>[0]) =>
     orLocal(() => net.createNote(b), async () => { const n = await createLocal(b, myId); void syncOfflineNow(); return n; }, offlineEnabled ? (n) => remember([n]) : undefined),

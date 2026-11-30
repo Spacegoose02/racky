@@ -8,8 +8,9 @@ import { SearchPage } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SignIn } from "./pages/SignIn";
 import { PublicPage } from "./pages/PublicPages";
+import { GoPage, KnowledgePage } from "./pages/KnowledgePage";
 
-const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash"];
+const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
 
 function Routed() {
@@ -35,6 +36,8 @@ function Routed() {
         <Route path="nb/:slug" element={<StreamPage />} />
         <Route path="n/:id" element={<NotePage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="kb" element={<KnowledgePage />} />
+        <Route path="go" element={<GoPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="trash" element={<StreamPage trash />} />
       </Route>

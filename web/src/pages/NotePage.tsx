@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RaccboardCards } from "../components/RaccboardCards";
 import { People } from "../components/People";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type Member, type Note, type Revision } from "../api";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { slugify } from "../util";
+import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type Member, type Note, type NoteLinks, type Revision } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
+import { useSuggest } from "../components/useSuggest";
+import { EmojiButton } from "../components/EmojiButton";
 import { Icon } from "../components/Icon";
 import { VisibilityIcon } from "../components/NoteCard";
 
@@ -37,6 +40,15 @@ export function NotePage() {
     api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); }).catch((e) => setError(e.message));
   }, [id]);
   useEffect(() => localStorage.setItem("racky.editorMode", mode), [mode]);
+
+  // [[Page#Heading]] links land on the heading.
+  const [params] = useSearchParams();
+  const jump = params.get("h");
+  useEffect(() => {
+    if (!note || !jump) return;
+    const t = setTimeout(() => document.getElementById(slugify(jump))?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+    return () => clearTimeout(t);
+  }, [note?.id, jump]);
 
   const save = useCallback(async () => {
     const n = noteRef.current;
@@ -76,6 +88,7 @@ export function NotePage() {
   }, [save, state]);
 
   const edit = (v: string) => { setContent(v); setState("dirty"); };
+  const wiki = useSuggest(ref, content, edit, { selfId: note?.id });
   const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
 
   const patch = async (p: Parameters<typeof api.updateNote>[1]) => {
@@ -104,6 +117,7 @@ export function NotePage() {
               <button key={m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m[0]!.toUpperCase() + m.slice(1)}</button>
             ))}
           </div>
+          {!readOnly && mode !== "preview" && <EmojiButton target={ref} value={content} onChange={edit} align="right" />}
           {!readOnly && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
           <button className={`icon-btn ${panel === "history" ? "on" : ""}`} title="History" onClick={() => setPanel(panel === "history" ? null : "history")}><Icon name="history" /></button>
           <button className={`icon-btn ${panel === "details" ? "on" : ""}`} title="Details" onClick={() => setPanel(panel === "details" ? null : "details")}><Icon name="more" /></button>
@@ -115,11 +129,14 @@ export function NotePage() {
               ref={ref}
               className={`editor-text ${dragging ? "dragging" : ""}`}
               value={content}
-              onChange={(e) => edit(e.target.value)}
+              onChange={(e) => { edit(e.target.value); wiki.update(e.target); }}
+              onSelect={(e) => wiki.update(e.currentTarget)}
+              onBlur={() => setTimeout(wiki.close, 150)}
               spellCheck
               placeholder="Write in markdown. Paste or drop images and files."
               {...handlers}
               onKeyDown={(e) => {
+                if (wiki.onKey(e)) return;
                 if (e.key === "Tab") {
                   // Tab indents instead of leaving the editor.
                   e.preventDefault();
@@ -132,10 +149,11 @@ export function NotePage() {
           )}
           {(readOnly || mode !== "write") && (
             <div className="editor-preview">
-              <Markdown onToggleTask={readOnly ? undefined : edit}>{content}</Markdown>
+              <Markdown notebookId={note.notebookId} onToggleTask={readOnly ? undefined : edit}>{content}</Markdown>
             </div>
           )}
         </div>
+        {wiki.box}
       </div>
       {panel === "details" && <DetailsPanel note={note} readOnly={readOnly} onPatch={patch} onDeleted={() => nav(nb ? `/nb/${nb.slug}` : "/")} />}
       {panel === "history" && (
@@ -193,6 +211,8 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
       <p className="muted small">Version {note.version} · edited {timeAgo(note.updatedAt)}<br />Created {new Date(note.createdAt).toLocaleString()}</p>
       {note.tags.length > 0 && <div className="tag-list">{note.tags.map((t) => <Link key={t} to={`/?tag=${encodeURIComponent(t)}`} className="tag">#{t}</Link>)}</div>}
 
+      <NoteLinksPanel note={note} />
+
       <NoteSharing note={note} />
 
       <RaccboardCards noteId={note.id} readOnly={readOnly} />
@@ -243,10 +263,41 @@ function HistoryPanel({ note, readOnly, onRestored }: { note: Note; readOnly: bo
               </button>
             )}
           </div>
-          <div className="rev-body"><Markdown>{open.content ?? ""}</Markdown></div>
+          <div className="rev-body"><Markdown notebookId={note.notebookId}>{open.content ?? ""}</Markdown></div>
         </div>
       )}
     </aside>
+  );
+}
+
+/** Pages this note links to, and pages that link here. */
+function NoteLinksPanel({ note }: { note: Note }) {
+  const [links, setLinks] = useState<NoteLinks | null>(null);
+  useEffect(() => { api.links(note.id).then(setLinks).catch(() => setLinks(null)); }, [note.id, note.version]);
+  if (!links || (!links.outgoing.length && !links.backlinks.length)) {
+    return <><h3>Links</h3><p className="muted small">Link other pages with [[Page title]]. Pages that link here show up too.</p></>;
+  }
+  return (
+    <>
+      {links.outgoing.length > 0 && (
+        <>
+          <h3>Links to</h3>
+          <ul className="link-list">
+            {links.outgoing.map((l) => (
+              <li key={l.title + (l.note?.id ?? "")}>
+                {l.note
+                  ? <Link to={`/n/${l.note.id}`} className="wiki">{l.note.title}</Link>
+                  : <Link to={`/go?t=${encodeURIComponent(l.title)}&from=${note.notebookId}`} className="wiki missing" title="Not written yet">{l.title}</Link>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>Linked from</h3>
+      {links.backlinks.length ? (
+        <ul className="link-list">{links.backlinks.map((b) => <li key={b.id}><Link to={`/n/${b.id}`}>{b.title}</Link> <span className="muted small">{timeAgo(b.updatedAt)}</span></li>)}</ul>
+      ) : <p className="muted small">No pages link here yet.</p>}
+    </>
   );
 }
 

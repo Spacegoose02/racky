@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, timeAgo, type Note, type Notebook } from "../api";
 import { Markdown } from "../components/Markdown";
 import { headings } from "../util";
+import { slugify } from "../wikilinks";
 import { useStore } from "../store";
 
 /**
@@ -69,7 +70,11 @@ export function PublicPage() {
       <main className="docs-main">
         {page ? (
           <article>
-            <Markdown>{stripTitle(page.content ?? "", page.title)}</Markdown>
+            <Markdown wikiHref={(t) => {
+              const low = t.toLowerCase().replace(/^[^/]+\//, "");
+              const hit = book?.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low));
+              return `/${nb}/${hit ? hit.slug : slugify(low)}`;
+            }}>{stripTitle(page.content ?? "", page.title)}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
         ) : book && book.notes.length === 0 ? (

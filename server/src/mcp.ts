@@ -3,6 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import type { Actor, Ctx } from "./services/context.js";
 import * as NB from "./services/notebooks.js";
+import * as LK from "./services/links.js";
 import * as N from "./services/notes.js";
 import * as RB from "./services/raccboard.js";
 import { VERSION } from "./version.js";
@@ -14,7 +15,8 @@ const INSTRUCTIONS = `Racky is the user's self-hosted notebook and knowledge bas
   Use get_project_context first, and write_note to save them back. Every write is kept in history.
 - Edits are last-write-wins: pass base_version from read_note; if someone else changed the note meanwhile
   your write still wins but the response says conflict=true and the other text stays in history.
-- Prefer append_note for logs and running notes, so you don't overwrite other people's changes.`;
+- Prefer append_note for logs and running notes, so you don't overwrite other people's changes.
+- Link related notes with [[Note title]] (or [[notebook/slug]]); note_links shows a note's links and backlinks.`;
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 
@@ -93,6 +95,26 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
     async ({ query, notebook, limit }) => {
       const { results } = N.searchNotes(ctx, actor, query, { notebookId: notebook, limit: limit ?? 15 });
       return text(results.map((r) => ({ id: r.id, path: `${nbSlugOf(ctx, actor, r.notebookId)}/${r.slug}`, title: r.title, tags: r.tags, snippet: r.snippet?.replace(/<\/?mark>/g, "**"), updatedAt: r.updatedAt })));
+    },
+  );
+
+  server.registerTool(
+    "note_links",
+    {
+      title: "Note links and backlinks",
+      description:
+        "Knowledge base links for one note: the pages it links to ([[Title]] or note links) and the pages that link to it. Use it to follow related notes. Accepts an id or notebook/slug.",
+      inputSchema: { note: z.string().describe("Note id or notebook/slug") },
+      annotations: readOnly,
+    },
+    async ({ note }) => {
+      const n = N.getNote(ctx, actor, N.resolveNoteRef(ctx, actor, note));
+      const r = LK.noteLinks(ctx, actor, n);
+      const path = (t: { notebookId: string; slug: string }) => `${nbSlugOf(ctx, actor, t.notebookId)}/${t.slug}`;
+      return text({
+        linksTo: r.outgoing.map((l) => (l.note ? { title: l.note.title, path: path(l.note), id: l.note.id } : { title: l.title, missing: true })),
+        linkedFrom: r.backlinks.map((b) => ({ title: b.title, path: path(b), id: b.id })),
+      });
     },
   );
 

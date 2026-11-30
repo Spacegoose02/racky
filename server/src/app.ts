@@ -23,6 +23,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { SESSION_COOKIE, createSession, endSession } from "./services/sessions.js";
 import * as ACC from "./services/accounts.js";
 import * as SH from "./services/sharing.js";
+import * as LK from "./services/links.js";
 
 export { VERSION };
 
@@ -43,6 +44,7 @@ const qBool = (v: string | undefined) => (v === undefined ? undefined : v === "t
 export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
   ACC.bootstrapAdmin(ctx);
+  LK.backfillLinks(ctx);
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);
@@ -276,6 +278,11 @@ export function createApp(ctx: Ctx) {
     );
     return c.json({ id: r.note.id, version: r.note.version, created: r.created, conflict: r.conflict }, r.created ? 201 : 200);
   });
+
+  // Knowledge base
+  api.get("/kb", (c) => c.json(LK.overview(ctx, actor(c))));
+  api.get("/resolve", (c) => c.json({ note: LK.resolveTitle(ctx, actor(c), c.req.query("title") ?? "", c.req.query("from") || undefined) }));
+  api.get("/notes/:id/links", (c) => c.json(LK.noteLinks(ctx, actor(c), N.getNote(ctx, actor(c), c.req.param("id")))));
 
   // Notes
   api.get("/notes", (c) => {
