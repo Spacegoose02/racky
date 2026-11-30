@@ -192,3 +192,79 @@ export function overview(ctx: Ctx, actor: Actor) {
     total: notes.length,
   };
 }
+
+/**
+ * The link graph for the graph view: every page this person can read (memos only when they link
+ * or are linked), and the links between them. [[Titles]] resolve like everywhere else, preferring
+ * a page in the linking note's notebook. Unwritten [[titles]] come back as "wanted" ghost nodes.
+ */
+export function graph(ctx: Ctx, actor: Actor, opts: { notebookId?: string } = {}) {
+  const binds = readableNoteBinds(actor);
+  const rows = ctx.db
+    .prepare(
+      `SELECT ${COLS}, (SELECT GROUP_CONCAT(tag, ' ') FROM note_tags t WHERE t.note_id = n.id) AS tags FROM notes n
+       WHERE n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()} LIMIT 5000`,
+    )
+    .all(...binds) as (LinkRow & { tags: string | null })[];
+  const byId = new Map(rows.map((n) => [n.id, n]));
+  // Title and address lookups, per notebook first.
+  const key = (nb: string, t: string) => `${nb}\u0000${t}`;
+  const local = new Map<string, LinkRow>();
+  const global = new Map<string, LinkRow>();
+  for (const n of rows) {
+    for (const k of [n.title.toLowerCase(), n.slug]) {
+      if (!local.has(key(n.notebook_id, k))) local.set(key(n.notebook_id, k), n);
+      if (!global.has(k)) global.set(k, n);
+    }
+  }
+  const nbSlug = new Map(
+    (ctx.db.prepare("SELECT id, slug FROM notebooks WHERE deleted_at IS NULL").all() as { id: string; slug: string }[]).map((b) => [b.slug, b.id]),
+  );
+  const resolve = (from: LinkRow, title: string): LinkRow | undefined => {
+    const t = title.trim();
+    const slash = t.match(/^([^/]+)\/(.+)$/);
+    if (slash && nbSlug.has(slash[1]!)) {
+      const nb = nbSlug.get(slash[1]!)!;
+      return local.get(key(nb, slash[2]!.toLowerCase())) ?? local.get(key(nb, slugify(slash[2]!)));
+    }
+    const lower = t.toLowerCase();
+    return local.get(key(from.notebook_id, lower)) ?? global.get(lower) ?? local.get(key(from.notebook_id, slugify(t))) ?? global.get(slugify(t));
+  };
+
+  const edges = new Map<string, { from: string; to: string }>();
+  const wanted = new Map<string, { id: string; title: string }>();
+  const add = (from: string, to: string) => { if (from !== to) edges.set(`${from}>${to}`, { from, to }); };
+  const titleRows = ctx.db.prepare(`SELECT t.from_id, t.title FROM note_link_titles t JOIN notes n ON n.id = t.from_id WHERE n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()}`).all(...binds) as { from_id: string; title: string }[];
+  for (const r of titleRows) {
+    const from = byId.get(r.from_id);
+    if (!from) continue;
+    const target = resolve(from, r.title);
+    if (target) add(from.id, target.id);
+    else {
+      const id = `wanted:${r.title.toLowerCase()}`;
+      wanted.set(id, { id, title: r.title });
+      add(from.id, id);
+    }
+  }
+  const idRows = ctx.db.prepare(`SELECT l.from_id, l.to_id FROM note_links l JOIN notes n ON n.id = l.from_id WHERE n.deleted_at IS NULL AND ${READABLE_NOTE_SQL()}`).all(...binds) as { from_id: string; to_id: string }[];
+  for (const r of idRows) if (byId.has(r.to_id)) add(r.from_id, r.to_id);
+
+  let list = [...edges.values()];
+  const linked = new Set(list.flatMap((e) => [e.from, e.to]));
+  let nodes = rows.filter((n) => n.kind !== "memo" || linked.has(n.id));
+  if (opts.notebookId) {
+    const inNb = new Set(nodes.filter((n) => n.notebook_id === opts.notebookId).map((n) => n.id));
+    // Keep the notebook's pages and whatever they link to or from.
+    list = list.filter((e) => inNb.has(e.from) || inNb.has(e.to));
+    const keep = new Set([...inNb, ...list.flatMap((e) => [e.from, e.to])]);
+    nodes = nodes.filter((n) => keep.has(n.id));
+    for (const id of [...wanted.keys()]) if (!keep.has(id)) wanted.delete(id);
+  }
+  return {
+    nodes: [
+      ...nodes.map((n) => ({ ...linkView(n), tags: n.tags ? n.tags.split(" ") : [] })),
+      ...[...wanted.values()].map((w) => ({ id: w.id, title: w.title, wanted: true as const })),
+    ],
+    edges: list,
+  };
+}

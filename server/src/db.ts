@@ -279,6 +279,18 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX notifications_user ON notifications(user_id, created_at);
   `,
+  // 11: text found in attachments (PDF, Office, text files; OCR for pictures), searchable
+  `
+  CREATE TABLE attachment_text (
+    attachment_id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,       -- pending | done | none | error
+    method TEXT,                -- text | pdf | office | ocr
+    chars INTEGER NOT NULL DEFAULT 0,
+    error TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE VIRTUAL TABLE attachment_fts USING fts5(attachment_id UNINDEXED, filename, body, tokenize = 'unicode61 remove_diacritics 2');
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

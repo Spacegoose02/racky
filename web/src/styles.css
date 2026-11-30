@@ -556,3 +556,21 @@ label.stack { display: grid; gap: 6px; }
   .md .print-only-inline { display: inline; position: static; }
   .md details > .callout-body { display: block; }
 }
+
+/* Graph view (v0.11.0) */
+.page.wide { max-width: none; }
+.graph-controls { align-items: center; margin-bottom: 10px; }
+.graph-controls input { min-width: 200px; }
+.graph-controls .check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.graph-wrap { position: relative; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-2); overflow: hidden; }
+.graph-canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+.graph-canvas:active { cursor: grabbing; }
+.graph-tip { position: absolute; left: 10px; bottom: 10px; display: grid; gap: 2px; padding: 6px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); pointer-events: none; max-width: 70%; }
+.graph-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 16px; text-align: center; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; font-size: 0.85rem; color: var(--muted); }
+.graph-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.side-panel .graph-wrap { border-radius: 10px; }
+.graph-controls .check input { width: auto; margin: 0; flex: none; min-width: 0; }
+.graph-controls select, .graph-controls input:not([type]) { width: auto; }
+.side-panel .graph-wrap { flex: none; }
+.side-panel .row.small { font-size: 0.85rem; align-items: center; }

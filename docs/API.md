@@ -167,6 +167,25 @@ as soon as it exists. Markdown links to `/n/<id>` count too. Everything is filte
 
 MCP: `note_links` returns the same for a note id or `notebook/slug`.
 
+## Graph
+| GET | `/graph?notebook=` | `{ nodes: [{ id, title, notebookId, slug, kind, tags } \| { id: "wanted:<title>", title, wanted: true }], edges: [{ from, to }] }` |
+|---|---|---|
+
+Pages you can read and the links between them (memos only when linked). With `notebook`, that notebook's pages and
+whatever they link to or from.
+
+## Text inside files
+Search also finds words inside attachments: text and code files, PDFs (`pdftotext`), Word/PowerPoint/Excel and
+OpenDocument files, and pictures or scanned PDFs with OCR (`tesseract`; language from `RACKY_OCR_LANG`). Files are read
+in the background after upload. A result found that way has `file: { id, filename }` and a snippet starting with 📎.
+
+| GET | `/attachments/:id/text` | `{ status: pending\|done\|none\|error, method: text\|pdf\|office\|ocr, chars, error, text }` |
+|---|---|---|
+| GET | `/admin/files` | admin: `{ tools: { pdftotext, pdftoppm, tesseract }, total, rows: [{ status, method, n }] }` |
+| POST | `/admin/files/reindex` | admin: `{ all?: boolean }` read files with no text again (or all of them) |
+
+`GET /notes/:id/attachments` items include `textStatus` and `textMethod`.
+
 ## OneNote import (see docs/onenote.md)
 | GET | `/onenote` | `{ configured, connected, account, signingIn, job }` |
 |---|---|---|

@@ -30,6 +30,8 @@ export function KnowledgePage() {
       <div className="page-head">
         <h1>Knowledge base</h1>
         <span className="muted small">{kb.total} pages in {kb.notebooks.length} notebooks</span>
+        <span className="grow" />
+        <Link className="btn small" to="/graph"><Icon name="graph" size={14} /> Graph view</Link>
       </div>
       <p className="muted small kb-hint">Link pages with <code>[[Page title]]</code>. A link to a page that doesn't exist yet shows up under "To write" until someone writes it.</p>
 

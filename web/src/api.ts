@@ -37,6 +37,10 @@ export interface Notice {
   id: string; kind: "mention" | "comment" | "reply"; noteId: string | null; noteTitle: string | null; commentId: string | null;
   actor: PersonRef | null; excerpt: string; createdAt: string; readAt: string | null;
 }
+export interface GraphData {
+  nodes: { id: string; title: string; notebookId?: string; slug?: string; kind?: string; tags?: string[]; wanted?: boolean }[];
+  edges: { from: string; to: string }[];
+}
 export interface SavedSearch { id: string; name: string; query: string; position: number | null; createdAt: string }
 export interface Template extends Note { templateName: string | null }
 export interface Prefs { dailyNotebook: string | null; dailyTemplate: string | null }
@@ -65,7 +69,11 @@ export interface Account {
   hasPassword: boolean; proxyUsername: string | null; createdAt: string; lastSeenAt: string | null;
 }
 export interface Revision { version: number; title: string; content?: string; size?: number; editedBy: string | null; source: string; conflict: boolean; createdAt: string }
-export interface Attachment { id: string; noteId: string | null; filename: string; mime: string; size: number; url: string; createdAt: string }
+export interface Attachment {
+  id: string; noteId: string | null; filename: string; mime: string; size: number; url: string; createdAt: string;
+  /** Whether search can find words inside it: pending | done | none | error. */
+  textStatus?: string; textMethod?: string | null;
+}
 export interface Token { id: string; name: string; prefix: string; scope: "read" | "write"; createdAt: string; lastUsedAt: string | null; revokedAt: string | null; token?: string }
 
 export interface Source {
@@ -183,6 +191,10 @@ const net = {
   resolve: (title: string, from?: string) => request<{ note: LinkTarget | null }>("GET", "/resolve" + qs({ title, from })).then((r) => r.note),
   links: (id: string) => request<NoteLinks>("GET", `/notes/${id}/links`),
   kb: () => request<KnowledgeBase>("GET", "/kb"),
+  graph: (notebook?: string) => request<GraphData>("GET", "/graph" + qs({ notebook })),
+  attachmentText: (id: string) => request<{ status: string; method: string | null; chars: number; error: string | null; text: string }>("GET", `/attachments/${id}/text`),
+  adminFiles: () => request<{ tools: { pdftotext: boolean; pdftoppm: boolean; tesseract: boolean }; total: number; rows: { status: string; method: string | null; n: number }[] }>("GET", "/admin/files"),
+  reindexFiles: (all: boolean) => request<{ ok: boolean }>("POST", "/admin/files/reindex", { all }),
   tree: (notebookId: string) => request<{ pages: TreePage[] }>("GET", `/notebooks/${notebookId}/tree`).then((r) => r.pages),
 
   adminSettings: () => request<{ onenoteClientId: string; onenoteClientIdFromEnv: boolean }>("GET", "/admin/settings"),

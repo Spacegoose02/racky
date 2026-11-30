@@ -3,7 +3,7 @@ import { RaccboardCards } from "../components/RaccboardCards";
 import { People } from "../components/People";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { slugify } from "../util";
-import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type Member, type Note, type NoteLinks, type Revision } from "../api";
+import { api, fileUrl, serverOrigin, formatBytes, timeAgo, type Attachment, type GraphData, type Member, type Note, type NoteLinks, type Revision } from "../api";
 import { useStore } from "../store";
 import { Markdown } from "../components/Markdown";
 import { useUploads } from "../components/useUploads";
@@ -15,6 +15,7 @@ import { VisibilityIcon } from "../components/NoteCard";
 import { isDailyNote, isTemplate, useFromTemplate } from "../components/Templates";
 import { DayNav } from "./DailyPage";
 import { CommentsPanel } from "../components/Comments";
+import { GraphView } from "../components/GraphView";
 import { editorShortcut } from "../editorKeys";
 
 type Mode = "write" | "split" | "preview";
@@ -274,6 +275,7 @@ function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; read
           <li key={f.id}>
             <a href={fileUrl(f.url) + "?download"} title={f.filename}><Icon name="download" size={14} /> <span className="ellipsis">{f.filename}</span></a>
             <span className="muted small">{formatBytes(f.size)}</span>
+            {f.textStatus === "done" && <span className="chip small" title={f.textMethod === "ocr" ? "Text read with OCR: search finds words in it" : "Search finds words in this file"}>{f.textMethod === "ocr" ? "OCR" : "searchable"}</span>}
             {!readOnly && <button className="icon-btn" title="Delete file" onClick={async () => { if (confirm(`Delete ${f.filename}?`)) { await api.deleteAttachment(f.id); setFiles(files.filter((x) => x.id !== f.id)); } }}><Icon name="x" size={14} /></button>}
           </li>
         ))}
@@ -405,6 +407,7 @@ function NoteLinksPanel({ note }: { note: Note }) {
   }
   return (
     <>
+      <LocalGraph note={note} />
       {links.outgoing.length > 0 && (
         <>
           <h3>Links to</h3>
@@ -423,6 +426,25 @@ function NoteLinksPanel({ note }: { note: Note }) {
       {links.backlinks.length ? (
         <ul className="link-list">{links.backlinks.map((b) => <li key={b.id}><Link to={`/n/${b.id}`}>{b.title}</Link> <span className="muted small">{timeAgo(b.updatedAt)}</span></li>)}</ul>
       ) : <p className="muted small">No pages link here yet.</p>}
+    </>
+  );
+}
+
+/** The pages around this one, two links out. */
+function LocalGraph({ note }: { note: Note }) {
+  const [data, setData] = useState<GraphData | null>(null);
+  const [depth, setDepth] = useState(1);
+  useEffect(() => { api.graph().then(setData).catch(() => setData(null)); }, [note.id, note.version]);
+  if (!data) return null;
+  return (
+    <>
+      <h3>Local graph</h3>
+      <GraphView data={data} center={note.id} depth={depth} height={220} />
+      <div className="row small">
+        <button className="linkish" onClick={() => setDepth(depth === 1 ? 2 : 1)}>{depth === 1 ? "Show 2 links out" : "Show 1 link out"}</button>
+        <span className="grow" />
+        <Link to="/graph">Full graph</Link>
+      </div>
     </>
   );
 }

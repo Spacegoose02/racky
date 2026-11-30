@@ -49,6 +49,7 @@ export function SettingsPage() {
       {me?.isAdmin && <UserAdmin />}
       <OneNoteImport />
       {me?.isAdmin && <ServerSettings />}
+      {me?.isAdmin && <FileIndex />}
 
       <section className="card pad">
         <h2><Icon name="key" /> API tokens</h2>
@@ -114,6 +115,32 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}
         </table>
       </section>
     </div>
+  );
+}
+
+/** Admin: how much of the attachments search can read, and which tools the server has. */
+function FileIndex() {
+  const { toast } = useStore();
+  const [s, setS] = useState<Awaited<ReturnType<typeof api.adminFiles>> | null>(null);
+  const load = () => api.adminFiles().then(setS).catch(() => {});
+  useEffect(() => { void load(); }, []);
+  if (!s) return null;
+  const count = (st: string, m?: string) => s.rows.filter((r) => r.status === st && (!m || r.method === m)).reduce((a, r) => a + r.n, 0);
+  const done = count("done");
+  const missing = [!s.tools.pdftotext && "pdftotext (poppler-utils) for PDFs", !s.tools.tesseract && "tesseract for OCR of pictures and scans"].filter(Boolean);
+  return (
+    <section className="card pad">
+      <h2>Search inside files</h2>
+      <p className="muted">
+        {done} of {s.total} files can be searched ({count("done", "ocr")} with OCR). {count("none")} have no text, {count("error")} couldn't be read
+        {s.total - s.rows.reduce((a, r) => a + r.n, 0) + count("pending") > 0 ? `, ${s.total - s.rows.reduce((a, r) => a + r.n, 0) + count("pending")} are waiting` : ""}.
+      </p>
+      {missing.length > 0 && <p className="muted small">This server doesn't have {missing.join(" or ")}. The Docker image includes them.</p>}
+      <div className="row">
+        <button className="btn" onClick={async () => { await api.reindexFiles(false); toast("Reading files again in the background"); setTimeout(load, 3000); }}>Retry files with no text</button>
+        <button className="btn" onClick={async () => { await api.reindexFiles(true); toast("Reading all files again in the background"); setTimeout(load, 3000); }}>Read all files again</button>
+      </div>
+    </section>
   );
 }
 

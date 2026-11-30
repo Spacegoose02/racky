@@ -19,6 +19,10 @@ ENV NODE_ENV=production \
     PUID=99 \
     PGID=100
 WORKDIR /app
+# Text inside attachments for search: pdftotext/pdftoppm for PDFs, tesseract for OCR of pictures and scans.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-eng \
+ && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/server/package.json server/
 COPY --from=build /app/server/dist server/dist

@@ -60,6 +60,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       { id: "yesterday", label: "Yesterday's note", icon: "calendar", keywords: "daily journal day", run: go(`/daily/${shiftDate(localDate(), -1)}`) },
       { id: "inbox", label: "Inbox", icon: "bell", keywords: "mentions comments notifications", run: go("/inbox") },
       { id: "home", label: "All notes", icon: "home", run: go("/") },
+      { id: "graph", label: "Graph view", icon: "graph", keywords: "links map network wiki", run: go("/graph") },
       { id: "kb", label: "Knowledge base", icon: "graph", keywords: "wiki links pages", run: go("/kb") },
       { id: "pinned", label: "Pinned notes", icon: "pin", run: go("/?pinned=true") },
       { id: "shared", label: "Shared with me", icon: "users", run: go("/?shared=1") },

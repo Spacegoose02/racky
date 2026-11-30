@@ -8,6 +8,7 @@ import { HttpError, forbidden, newId, notFound, now } from "../util.js";
 import { requireNote, type NoteRow } from "./notes.js";
 import { isPublic } from "./publicPages.js";
 import type { NotebookRow } from "./notebooks.js";
+import { indexFiles } from "./fileText.js";
 
 function isPublicNoteId(ctx: Ctx, noteId: string) {
   const n = ctx.db.prepare("SELECT * FROM notes WHERE id = ?").get(noteId) as NoteRow | undefined;
@@ -101,6 +102,7 @@ export async function saveAttachment(
        VALUES (@id, @note_id, @owner_id, @filename, @mime, @size, @sha256, @storage_path, @created_at)`,
     )
     .run(row);
+  void indexFiles(ctx); // find the text inside it in the background, for search
   return attachmentView(row);
 }
 
@@ -128,12 +130,15 @@ export function requireAttachment(ctx: Ctx, actor: Actor | null, id: string, nee
 
 export function listAttachments(ctx: Ctx, actor: Actor, noteId: string) {
   requireNote(ctx, actor, noteId, "read");
-  const rows = ctx.db.prepare("SELECT * FROM attachments WHERE note_id = ? ORDER BY created_at").all(noteId) as AttachmentRow[];
-  return rows.map(attachmentView);
+  const rows = ctx.db
+    .prepare("SELECT a.*, t.status AS text_status, t.method AS text_method FROM attachments a LEFT JOIN attachment_text t ON t.attachment_id = a.id WHERE a.note_id = ? ORDER BY a.created_at")
+    .all(noteId) as (AttachmentRow & { text_status: string | null; text_method: string | null })[];
+  return rows.map((r) => ({ ...attachmentView(r), textStatus: r.text_status ?? "pending", textMethod: r.text_method }));
 }
 
 export function deleteAttachment(ctx: Ctx, actor: Actor, id: string) {
   const { a, file } = requireAttachment(ctx, actor, id, "write");
   ctx.db.prepare("DELETE FROM attachments WHERE id = ?").run(a.id);
+  ctx.db.prepare("DELETE FROM attachment_fts WHERE attachment_id = ?").run(a.id);
   fs.rmSync(file, { force: true });
 }

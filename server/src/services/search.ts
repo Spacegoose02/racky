@@ -181,13 +181,29 @@ export function smartSearch(ctx: Ctx, actor: Actor, q: string, opts: { notebookI
         )
         .all(match, ...binds, limit) as (NoteRow & { snippet: string })[])
     : (ctx.db.prepare(`SELECT n.* FROM notes n WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`).all(...binds, limit) as NoteRow[]);
-  return {
-    results: rows.map((r): NoteView & { snippet?: string } => {
-      const snippet = (r as { snippet?: string }).snippet;
-      return snippet === undefined ? noteView(ctx, r, { content: false }) : { ...noteView(ctx, r, { content: false }), snippet };
-    }),
-    query: p,
-  };
+  const results = rows.map((r): NoteView & { snippet?: string; file?: { id: string; filename: string } } => {
+    const snippet = (r as { snippet?: string }).snippet;
+    return snippet === undefined ? noteView(ctx, r, { content: false }) : { ...noteView(ctx, r, { content: false }), snippet };
+  });
+  // Words found inside attached files (PDFs, Office files, OCR'd pictures) count too.
+  if (match && results.length < limit && !p.trash) {
+    const seen = new Set(results.map((r) => r.id));
+    const fileRows = ctx.db
+      .prepare(
+        `SELECT n.*, a.id AS file_id, a.filename AS file_name,
+           snippet(attachment_fts, 2, '<mark>', '</mark>', '…', 16) AS snippet, bm25(attachment_fts, 3.0, 1.0) AS rank
+         FROM attachment_fts JOIN attachments a ON a.id = attachment_fts.attachment_id JOIN notes n ON n.id = a.note_id
+         WHERE attachment_fts MATCH ? AND ${where.join(" AND ")} ORDER BY rank LIMIT ?`,
+      )
+      .all(match, ...binds, limit * 2) as (NoteRow & { file_id: string; file_name: string; snippet: string })[];
+    for (const r of fileRows) {
+      if (seen.has(r.id) || results.length >= limit) continue;
+      seen.add(r.id);
+      const esc = r.file_name.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
+      results.push({ ...noteView(ctx, r, { content: false }), snippet: `📎 ${esc}: ${r.snippet}`, file: { id: r.file_id, filename: r.file_name } });
+    }
+  }
+  return { results, query: p };
 }
 
 /** A notebook by id, slug or (case-insensitive) title, among the ones this person can read. */

@@ -89,6 +89,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_TRUST_PROXY_HEADERS` | false | Turn on only behind NPM + Tinyauth, never with the port open to the internet |
 | `RACKY_PROXY_USER_HEADER` / `_EMAIL_HEADER` / `_NAME_HEADER` | `Remote-User` / `Remote-Email` / `Remote-Name` | |
 | `RACKY_ADMIN_USERS` | | comma-separated |
+| `RACKY_OCR_LANG` | `eng` | Tesseract languages for OCR, e.g. `eng+deu` (install the matching `tesseract-ocr-*` packages) |
 | `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | first admin account; the password is used only while that account has none (first start) |
 | `RACKY_PROXY_CREATE_USERS` | true | unknown Tinyauth users get a Racky account; false = refused until an admin adds/links them |
 | `RACKY_ONENOTE_CLIENT_ID` | (none) | Microsoft app id for OneNote import; admins can set it in Settings instead (docs/onenote.md) |
@@ -110,7 +111,8 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `attachments`, `notes_fts`, `note_shares` (direct note sharing), `note_links` (id links) and
 `note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts),
 `saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`),
-`note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox).
+`note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
+`attachment_text` + `attachment_fts` (words found in files).
 
 Every write bumps a global `change_seq` and stores it on the row's `seq`. That is the sync cursor.
 
@@ -234,8 +236,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    editor, `/inbox` with an unread badge, MCP `list_comments`/`add_comment`); block editor with a `/` menu (done:
    `web/src/blocks.ts` renders `> [!type]` callouts, `[!toggle]`, `[!columns]` and link-only lines as embeds;
    the `/` menu lives in `useSuggest`, editor keys in `editorKeys.ts`; see docs/writing.md). All plain markdown.
-5. **Knowledge base**: graph view of links; search inside attachments (PDF text, OCR for images);
-   versioned doc sites for setup guides (theme, custom domain, table of contents).
+5. **Knowledge base**: graph view of links (done: `LK.graph`, `/graph` page and a local graph in the note's details,
+   canvas force layout in `GraphView.tsx`); search inside attachments (done: `services/fileText.ts`, `attachment_fts`,
+   pdftotext/tesseract when installed, both in the Docker image); versioned doc sites for setup guides (next).
 6. **Database views**: notes as table, board or calendar with custom properties.
 7. **Trust and safety**: audit log; comment-only access and expiring share links; one-click restore from backup;
    end-to-end encrypted private notebooks (these can't be searched on the server or read by agents).

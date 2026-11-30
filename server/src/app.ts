@@ -28,6 +28,7 @@ import * as ON from "./services/onenote.js";
 import * as S from "./services/search.js";
 import * as T from "./services/templates.js";
 import * as CM from "./services/comments.js";
+import * as FT from "./services/fileText.js";
 
 export { VERSION };
 
@@ -49,6 +50,8 @@ export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
   ACC.bootstrapAdmin(ctx);
   LK.backfillLinks(ctx);
+  // Read text out of attachments that don't have it yet (new install, or tools added since).
+  setTimeout(() => void FT.indexFiles(ctx), 3000).unref();
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);
@@ -295,6 +298,7 @@ export function createApp(ctx: Ctx) {
   api.post("/onenote/import", async (c) => c.json({ job: ON.startImport(ctx, actor(c), await json(c.req.raw, ON.ImportInput)).job }, 202));
 
   // Knowledge base
+  api.get("/graph", (c) => c.json(LK.graph(ctx, actor(c), { notebookId: c.req.query("notebook") ? NB.requireNotebook(ctx, actor(c), c.req.query("notebook")!, "read").nb.id : undefined })));
   api.get("/kb", (c) => c.json(LK.overview(ctx, actor(c))));
   api.get("/resolve", (c) => c.json({ note: LK.resolveTitle(ctx, actor(c), c.req.query("title") ?? "", c.req.query("from") || undefined) }));
   api.get("/notes/:id/links", (c) => c.json(LK.noteLinks(ctx, actor(c), N.getNote(ctx, actor(c), c.req.param("id")))));
@@ -356,6 +360,21 @@ export function createApp(ctx: Ctx) {
   };
   api.post("/notes/:id/attachments", (c) => upload(c.req.param("id"))(c));
   api.post("/attachments", (c) => upload(null)(c)); // unattached upload, e.g. pasted before the note is saved
+  api.get("/attachments/:id/text", (c) => {
+    A.requireAttachment(ctx, actor(c), c.req.param("id"), "read");
+    return c.json(FT.attachmentText(ctx, c.req.param("id")));
+  });
+  api.get("/admin/files", async (c) => {
+    ACC.requireAdmin(actor(c));
+    return c.json({ tools: await FT.detectTools(), ...FT.fileTextStatus(ctx) });
+  });
+  api.post("/admin/files/reindex", async (c) => {
+    ACC.requireAdmin(actor(c));
+    const body = (await c.req.json().catch(() => ({}))) as { all?: boolean };
+    FT.reindexFiles(ctx, body.all ? "all" : "none-or-error");
+    void FT.indexFiles(ctx);
+    return c.json({ ok: true });
+  });
   api.delete("/attachments/:id", (c) => {
     A.deleteAttachment(ctx, actor(c), c.req.param("id"));
     return c.body(null, 204);
