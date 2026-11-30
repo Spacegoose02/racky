@@ -4,7 +4,7 @@
 import { isApp } from "./platform";
 import {
   createLocal, deleteLocal, isNetworkError, markOffline, markOnline, offlineRead, remember, rememberNotebooks, saveMe,
-  startSync, syncNow, updateLocal, clearOffline, type Net,
+  startSync, syncNow, updateLocal, clearOffline, attachmentId, offlineFile, type Net,
 } from "./offline";
 
 export interface User { id: string; username: string; email: string | null; displayName: string | null; isAdmin: boolean }
@@ -228,7 +228,26 @@ const syncNet: Net = {
   updateNote: (id, b) => request<{ note: Note; conflict: boolean }>("PATCH", `/notes/${id}`, b, { headers: { "X-Racky-Source": "sync" } }),
   deleteNote: (id) => request<void>("DELETE", `/notes/${id}`),
   untrash: (id) => request<Note>("POST", `/notes/${id}/untrash`),
+  file: (id) => downloadFile(`/api/attachments/${id}`),
 };
+
+/** Fetch a Racky file with this device's sign-in (token or cookie). */
+async function downloadFile(path: string): Promise<Blob> {
+  const res = await fetch(apiUrl(path), { headers: auth.token ? { Authorization: `Bearer ${auth.token}` } : {}, credentials: "include" });
+  if (!res.ok) throw Object.assign(new Error(`download failed (${res.status})`), { status: res.status });
+  return res.blob();
+}
+
+/**
+ * An attachment as a Blob. With an offline copy on this device it is kept there after the first
+ * download and shown from there, so pictures and files still open without the server.
+ */
+export function attachmentBlob(url: string): Promise<Blob> {
+  const id = attachmentId(url);
+  const path = url.replace(/^https?:\/\/[^/]+/, "").replace(/\?.*$/, "");
+  if (!id || !offlineEnabled) return downloadFile(path);
+  return offlineFile(id, () => downloadFile(`/api/attachments/${id}`));
+}
 export const startOfflineSync = () => (offlineEnabled ? startSync(syncNet) : () => {});
 export const syncOfflineNow = () => syncNow(syncNet);
 

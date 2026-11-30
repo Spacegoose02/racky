@@ -14,7 +14,8 @@ so you can read, search and write while offline.
    comes to the front. The sidebar shows **Synced**, **Offline** or how many changes are waiting.
 
 Offline you can read and search every note, write memos and notes, edit, pin, move and trash.
-Uploading files needs the server. When two devices edit the same note, the last edit to reach
+Pictures in your notes are kept on the device too (newest notes first, up to about 300 MB), and any
+file you've opened once stays available offline. Uploading new files needs the server. When two devices edit the same note, the last edit to reach
 the server wins and the other version is kept in the note's history (the app says so).
 
 Desktop extras: closing the window keeps Racky in the tray (quit from the tray menu),
@@ -43,6 +44,18 @@ npm run build          # installers in app/src-tauri/target/release/bundle/
 
 Windows gives an `.msi` and a setup `.exe` (nsis); Linux gives an AppImage and a `.deb`.
 
+### Releases
+
+Push a version tag and the Forgejo runner builds the Linux AppImage and `.deb` and attaches them
+to a release on git.sgiu.net (the `app-linux` job in `.forgejo/workflows/ci.yml`):
+
+```bash
+git tag v0.7.0 && git push origin v0.7.0
+```
+
+Windows installers come from `npm run build` on a Windows PC; upload the `.exe`/`.msi` from
+`app/src-tauri/target/release/bundle/` to the same release.
+
 ### Android
 
 Needs Android Studio (SDK, NDK, a JDK 17+) and the Rust Android targets:
@@ -57,6 +70,11 @@ npm run android:build    # APK in src-tauri/gen/android/app/build/outputs/apk/
 
 Android only allows `https://` servers in release builds; use your public Racky address.
 
+`src-tauri/gen/android` is committed. Racky's own Android code lives there too:
+`MainActivity.kt` handles **Share to Racky** (text and links shared from other apps open in the
+memo box) and `AndroidManifest.xml` registers the share target. If you ever re-run
+`android:init`, keep those two changes.
+
 ## How offline works (for developers)
 
 `web/src/offline.ts` keeps notebooks and notes in IndexedDB, filled from `GET /api/sync`
@@ -64,4 +82,6 @@ Android only allows `https://` servers in release builds; use your public Racky 
 offline copy when the server can't be reached. Offline writes are applied locally and queued;
 the queue is replayed in order with client-made note ids and `baseVersion`, edits to the same
 note are folded together, and notes with unsent edits are not overwritten by incoming sync.
+Attachments are cached in the `files` store (they never change, so it's cache-first); after each
+sync, pictures referenced by notes are fetched in the background within a size budget.
 In a browser the offline copy is off unless `localStorage["racky.offline"] = "1"`.

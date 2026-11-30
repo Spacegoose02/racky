@@ -6,22 +6,25 @@ import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
 import "katex/dist/katex.min.css";
 import { Link } from "react-router-dom";
-import { auth, fileUrl } from "../api";
+import { attachmentBlob, auth, fileUrl, offlineEnabled } from "../api";
 import { slugify } from "../util";
 import { WIKI_RE, wikiHref } from "../wikilinks";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
-  const [url, setUrl] = useState<string | undefined>(() => (src && auth.token && src.startsWith("/api/") ? undefined : src && fileUrl(src)));
+  // Files go through a Blob when the device keeps an offline copy or signs in with a token
+  // (an <img src> can't send the token). Otherwise the browser loads them directly.
+  const viaBlob = (u?: string) => !!u && u.startsWith("/api/attachments/") && (!!auth.token || offlineEnabled);
+  const [url, setUrl] = useState<string | undefined>(() => (viaBlob(src) ? undefined : src && fileUrl(src)));
   useEffect(() => {
     if (!src) return;
-    if (!(auth.token && src.startsWith("/api/"))) { setUrl(fileUrl(src)); return; }
+    if (!viaBlob(src)) { setUrl(fileUrl(src)); return; }
     let revoke: string | undefined;
-    fetch(fileUrl(src), { headers: { Authorization: `Bearer ${auth.token}` } })
-      .then((r) => (r.ok ? r.blob() : Promise.reject()))
-      .then((b) => setUrl((revoke = URL.createObjectURL(b))))
-      .catch(() => setUrl(undefined));
-    return () => { if (revoke) URL.revokeObjectURL(revoke); };
+    let alive = true;
+    attachmentBlob(src)
+      .then((b) => { if (alive) setUrl((revoke = URL.createObjectURL(b))); })
+      .catch(() => alive && setUrl(undefined));
+    return () => { alive = false; if (revoke) URL.revokeObjectURL(revoke); };
   }, [src]);
   return url;
 }

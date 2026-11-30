@@ -23,6 +23,16 @@ export function Composer({ notebookId, defaultTag, onCreated }: { notebookId?: s
   const suggest = useSuggest(ref, text, setText);
 
   useEffect(() => { if (notebookId) setNb(notebookId); }, [notebookId]);
+  // Text shared into the app (Android share menu) lands here.
+  useEffect(() => {
+    const onCompose = (e: Event) => {
+      const add = (e as CustomEvent<string>).detail;
+      setText((t) => (t.trim() ? t.replace(/\s*$/, "\n\n") : "") + add);
+      requestAnimationFrame(() => ref.current?.focus());
+    };
+    addEventListener("racky:compose", onCompose);
+    return () => removeEventListener("racky:compose", onCompose);
+  }, []);
   useEffect(() => { if (!nb && writable[0]) setNb(writable[0].id); }, [nb, writable]);
   // Drafts survive a reload or closing the tab.
   useEffect(() => { text ? localStorage.setItem(DRAFT_KEY, text) : localStorage.removeItem(DRAFT_KEY); }, [text]);

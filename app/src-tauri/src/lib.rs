@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 /// Bring the main window to the front.
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        #[cfg(desktop)]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();

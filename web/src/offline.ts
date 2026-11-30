@@ -26,6 +26,8 @@ export interface Net {
   updateNote(id: string, b: Patch & { baseVersion?: number }): Promise<{ note: Note; conflict: boolean }>;
   deleteNote(id: string): Promise<void>;
   untrash(id: string): Promise<Note>;
+  /** Download an attachment (with the token). */
+  file(id: string): Promise<Blob>;
 }
 
 export interface OfflineStatus { online: boolean; pending: number; syncing: boolean; lastSync: string | null; error: string | null }
@@ -35,13 +37,17 @@ let dbp: Promise<IDBDatabase> | null = null;
 
 function db() {
   return (dbp ??= new Promise((resolve, reject) => {
-    const r = indexedDB.open(DB_NAME, 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open(DB_NAME, 2);
+    r.onupgradeneeded = (ev) => {
       const d = r.result;
-      d.createObjectStore("notes", { keyPath: "id" });
-      d.createObjectStore("notebooks", { keyPath: "id" });
-      d.createObjectStore("outbox", { keyPath: "seq", autoIncrement: true });
-      d.createObjectStore("meta");
+      if (ev.oldVersion < 1) {
+        d.createObjectStore("notes", { keyPath: "id" });
+        d.createObjectStore("notebooks", { keyPath: "id" });
+        d.createObjectStore("outbox", { keyPath: "seq", autoIncrement: true });
+        d.createObjectStore("meta");
+      }
+      // 2: attachment files kept for offline viewing (attachments never change, so cache-first is safe)
+      if (ev.oldVersion < 2) d.createObjectStore("files", { keyPath: "id" });
     };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
@@ -307,6 +313,7 @@ export function syncNow(net: Net): Promise<void> {
         }
       }
       emit({ online: true, lastSync: new Date().toISOString(), error: null });
+      void prefetchImages(net);
     } catch (e) {
       if (isNetworkError(e)) emit({ online: false });
       else emit({ error: (e as Error).message });
@@ -370,7 +377,52 @@ export function startSync(net: Net) {
 /** Forget everything on this device (sign out). */
 export async function clearOffline() {
   const d = await db();
-  const t = d.transaction(["notes", "notebooks", "outbox", "meta"], "readwrite");
-  for (const s of ["notes", "notebooks", "outbox", "meta"]) t.objectStore(s).clear();
+  const stores = ["notes", "notebooks", "outbox", "meta", "files"];
+  const t = d.transaction(stores, "readwrite");
+  for (const s of stores) t.objectStore(s).clear();
   await done(t);
+}
+
+// ---------- attachment files ----------
+interface FileRow { id: string; blob: Blob; size: number; at: string }
+const MAX_FILE = 25 * 1024 * 1024;
+const PREFETCH_BUDGET = 300 * 1024 * 1024;
+export const attachmentId = (url: string) => url.match(/\/api\/attachments\/([0-9a-f]{24})(?:[/?#]|$)/)?.[1] ?? null;
+
+/** An attachment from the device copy, or downloaded (and kept) when it isn't there yet. */
+export async function offlineFile(id: string, download: () => Promise<Blob>): Promise<Blob> {
+  const hit = await get<FileRow>("files", id).catch(() => undefined);
+  if (hit) return hit.blob;
+  const blob = await download();
+  if (blob.size <= MAX_FILE) await put("files", [{ id, blob, size: blob.size, at: new Date().toISOString() } satisfies FileRow]).catch(() => {});
+  return blob;
+}
+
+let prefetching = false;
+/** After a sync, keep pictures that notes show on the device too (up to a budget), so they show offline. */
+async function prefetchImages(net: Net) {
+  if (prefetching) return;
+  prefetching = true;
+  try {
+    const have = new Map((await all<FileRow>("files")).map((f) => [f.id, f.size]));
+    let used = [...have.values()].reduce((a, b) => a + b, 0);
+    const notes = (await all<Note>("notes")).filter((n) => !n.deletedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    for (const n of notes) {
+      for (const m of (n.content ?? "").matchAll(/!\[[^\]]*\]\((\/api\/attachments\/[0-9a-f]{24})[^)]*\)/g)) {
+        const id = attachmentId(m[1]!)!;
+        if (have.has(id)) continue;
+        if (used > PREFETCH_BUDGET || !status.online) return;
+        try {
+          const blob = await offlineFile(id, () => net.file(id));
+          have.set(id, blob.size);
+          used += blob.size;
+        } catch (e) {
+          if (isNetworkError(e)) return;
+          have.set(id, 0); // gone or not allowed: skip it this round
+        }
+      }
+    }
+  } finally {
+    prefetching = false;
+  }
 }
