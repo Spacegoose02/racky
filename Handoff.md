@@ -12,7 +12,7 @@ write notes through an API token and (soon) an MCP server.
 
 - Main instance: `https://notes.sgiu.net`. Public notebooks get their own URL,
   e.g. `notes.sgiu.net/bingebandit` for BingeBandit setup guides.
-- Source: Forgejo at `git.sgiu.net`, mirrored to GitHub `spacegoose02`.
+- Source: Forgejo at `https://git.sgiu.net/underwood02/racky` (branch `main`), mirrored to GitHub `spacegoose02`.
 
 ## Decisions (don't change without asking the owner)
 
@@ -22,9 +22,10 @@ write notes through an API token and (soon) an MCP server.
 | Server | Node 22, [Hono](https://hono.dev), `better-sqlite3` |
 | Storage | One SQLite file (`/data/racky.db`, WAL mode) + attachment files under `/data/attachments/yyyy/mm/<id>` |
 | Search | SQLite FTS5 (`notes_fts`), prefix matching, `<mark>` snippets |
-| Web app | React + Vite (not started) |
+| Web app | React 19 + Vite + react-router, markdown via react-markdown (GFM, KaTeX math, highlight.js, Mermaid lazy-loaded). Plain CSS with variables, dark and light themes |
 | Desktop / mobile | Tauri 2 wrapping the web app. Each platform should feel native: Android optimised for phones, Windows the most feature-rich (managing, bulk ops) |
 | Sign-in | Tinyauth forward-auth in Nginx Proxy Manager sets `Remote-User` / `Remote-Email` / `Remote-Name`; Racky trusts them only with `RACKY_TRUST_PROXY_HEADERS=true` |
+| Fallback sign-in | One built-in admin login (`RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD`), HttpOnly cookie session for 30 days, 5 wrong tries = 1 minute lockout per IP. Off when no password is set |
 | Apps, agents, scripts | API tokens (`Authorization: Bearer rk_...`), scope `read` or `write`, stored hashed |
 | Conflicts | Last write received by the server wins. Every content change is a revision; the losing text stays in history and can be restored. A stale `baseVersion` returns `conflict: true` and marks the revision |
 | Upload limit | 1 GB (`RACKY_MAX_UPLOAD_BYTES`). Uploads are the raw request body, streamed to disk, never multipart |
@@ -34,6 +35,11 @@ write notes through an API token and (soon) an MCP server.
 ## Layout
 
 ```
+web/               React web app (served by the server from web/dist)
+  src/api.ts       typed API client (token or proxy cookie)
+  src/store.tsx    signed-in user, notebooks, tags, toasts
+  src/components/  Layout (sidebar), Composer, NoteCard, Markdown, uploads hook
+  src/pages/       Stream (all/notebook/tag/pinned/trash), Note editor, Search, Settings, Public docs pages
 server/            Node API server
   src/config.ts    env settings (see table below)
   src/db.ts        schema + migrations (append only, user_version)
@@ -44,7 +50,10 @@ server/            Node API server
   src/cli.ts       `racky create-token`, `racky backup`
   test/            vitest API tests (run against an in-memory app)
 docs/API.md        endpoint reference
-docs/deploy-unraid.md  Unraid + NPM + Tinyauth setup
+docs/deploy-unraid.md  Unraid install + NPM + Tinyauth
+unraid/install.sh      one-command Unraid install/update (downloads repo archive, builds, runs)
+unraid/racky.xml       Unraid template for when CI publishes the image
+docker-entrypoint.sh   chown /data, drop to PUID:PGID
 Dockerfile, docker-compose.yml
 .forgejo/workflows/ci.yml
 ```
@@ -55,9 +64,10 @@ Rule: put logic in `services/`, keep routes thin, so the MCP server and the CLI 
 
 ```bash
 npm install
-npm run dev        # http://localhost:8080, signed in as "dev" (RACKY_DEV_USER)
-npm test           # 23 API tests
-npm run build && node server/dist/index.js
+npm run dev        # API on http://localhost:8080, signed in as "dev" (server/dev.env)
+npm run dev:web    # web app on http://localhost:5173, proxies /api to :8080
+npm test           # 25 API tests
+npm run build && node server/dist/index.js   # serves web/dist too
 ```
 
 ## Settings
@@ -69,11 +79,14 @@ npm run build && node server/dist/index.js
 | `RACKY_TRUST_PROXY_HEADERS` | false | Turn on only behind NPM + Tinyauth, never with the port open to the internet |
 | `RACKY_PROXY_USER_HEADER` / `_EMAIL_HEADER` / `_NAME_HEADER` | `Remote-User` / `Remote-Email` / `Remote-Name` | |
 | `RACKY_ADMIN_USERS` | | comma-separated |
+| `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | built-in sign-in, off without a password |
+| `RACKY_SECURE_COOKIES` | true when `RACKY_PUBLIC_URL` is https | |
+| `PUID` / `PGID` | 99 / 100 | Docker only: the entrypoint chowns `/data` and drops to this user |
 | `RACKY_MAX_UPLOAD_BYTES` | 1073741824 | |
 | `RACKY_BACKUP_INTERVAL_HOURS` | 24 | 0 disables |
 | `RACKY_BACKUP_KEEP` | 14 | snapshots kept in `/data/backups` |
 | `RACKY_PUBLIC_URL` | | e.g. `https://notes.sgiu.net` |
-| `RACKY_WEB_DIR` | | built web app to serve; SPA fallback for every non-API path |
+| `RACKY_WEB_DIR` | `web/dist` if built (`/app/web` in Docker) | built web app to serve; SPA fallback for every non-API path |
 | `RACKY_DEV_USER` | | dev only, signs every anonymous request in as this user |
 
 ## Data model (short)
@@ -100,6 +113,24 @@ Known gap: if a user loses access to a shared notebook, devices are not told to 
 
 ## Status
 
+Done (Unraid deploy):
+- `unraid/install.sh`: one command builds from the Forgejo archive and runs the container with Unraid WebUI/icon labels; re-run to update
+- Built-in password sign-in so Racky works before Tinyauth; sign-in page in the web app
+- Docker image builds with `npm ci --ignore-scripts` (better-sqlite3 ships prebuilt binaries, no compiler needed), runs as 99:100, healthcheck passes
+- Tested in the sandbox: image build, container start, login, creating a memo in Chrome, install script first run and re-run
+
+Done (step 4, web app):
+- Memo stream grouped by day with pinned on top; notebook, tag (nested), pinned and trash views
+- Quick capture box: markdown, Ctrl+Enter, drafts survive reloads, remembers last notebook
+- Markdown: GFM tables, task lists (click to tick), code highlighting, KaTeX math, Mermaid diagrams, images/video, `#tags` as links
+- Paste (Ctrl+V), drag-and-drop and file-picker uploads; pasted files are claimed by the note that links them
+- Note editor: write/split/preview, autosave, Ctrl+S, details panel (notebook, type, visibility, address, pin, attachments), history with restore
+- Search with highlighted snippets; settings page for API tokens; keyboard shortcuts (/, c, n)
+- Public docs layout at `/<notebook>` and `/<notebook>/<note>`: page list, contents, light/dark
+- Phone layout with a slide-out sidebar
+- Sign-in screen: Tinyauth session, or paste an API token (stored in the browser)
+- Checked in headless Chrome: desktop, phone and public pages, no console errors
+
 Done (step 2, backend core):
 - Notebooks CRUD with slugs, reserved names, soft delete
 - Notes CRUD, auto title, `#tags` with nesting, pin, kind, visibility, trash/untrash, pagination
@@ -112,15 +143,18 @@ Done (step 2, backend core):
 - Scheduled DB backups + `racky backup`, `racky create-token`
 - Dockerfile + compose for Unraid, Forgejo CI
 
-Not verified yet: the Docker image was not built in the dev sandbox (Docker Hub rate limit).
-The same build steps were run by hand and the server started fine.
+Not verified yet: the install script's download step against the real git.sgiu.net (the sandbox
+can't reach it; it was tested against a local copy of a Forgejo-style archive), and the CI image job.
+
+Known rough edges in the web app:
+- The main JS bundle is ~900 KB (highlight.js + KaTeX). Mermaid is already lazy. Could lazy-load the markdown renderer.
+- Tags in public pages link to the signed-in tag view.
+- No offline cache yet in the browser (comes with the Tauri apps / sync).
 
 ## Next up (in order)
 
-1. **Put it in git**: push to Forgejo, set up the GitHub mirror, check CI runs.
-2. **Web app** (`web/`, React + Vite): memo stream + notebook view, markdown editor
-   (code, tables, task lists, math, mermaid), paste/drag-drop/Ctrl+V uploads,
-   pin, tags sidebar, search, history viewer, token settings page. Serve via `RACKY_WEB_DIR`.
+1. **Deploy**: owner tries `unraid/install.sh` on Unraid, then NPM + Tinyauth for notes.sgiu.net. Optional: CI publishes the image so `unraid/racky.xml` can be used.
+2. ~~Web app~~ done.
 3. **Sharing**: endpoints for `notebook_members`, share with users, public page theme for setup guides.
 4. **MCP server** (`server/src/mcp.ts`, `@modelcontextprotocol/sdk`, streamable HTTP at `/mcp`,
    Bearer token auth): tools list/search/read/create/update notes, so agents can share agents.md/CLAUDE.md.

@@ -1,0 +1,52 @@
+import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { StoreProvider, useStore } from "./store";
+import { Layout } from "./components/Layout";
+import { StreamPage } from "./pages/StreamPage";
+import { NotePage } from "./pages/NotePage";
+import { SearchPage } from "./pages/SearchPage";
+import { SettingsPage } from "./pages/SettingsPage";
+import { SignIn } from "./pages/SignIn";
+import { PublicPage } from "./pages/PublicPages";
+
+const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash"];
+const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
+
+function Routed() {
+  const { status, error } = useStore();
+  const loc = useLocation();
+
+  // Public pages (/:notebook/:note) work without signing in.
+  if (!isAppPath(loc.pathname)) {
+    return (
+      <Routes>
+        <Route path="/:nb" element={<PublicPage />} />
+        <Route path="/:nb/:note" element={<PublicPage />} />
+      </Routes>
+    );
+  }
+  if (status === "loading") return <div className="splash"><img src="/racky.png" alt="" /></div>;
+  if (status !== "ready") return <SignIn error={status === "error" ? error : null} />;
+
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<StreamPage />} />
+        <Route path="nb/:slug" element={<StreamPage />} />
+        <Route path="n/:id" element={<NotePage />} />
+        <Route path="search" element={<SearchPage />} />
+        <Route path="settings" element={<SettingsPage />} />
+        <Route path="trash" element={<StreamPage trash />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <StoreProvider>
+        <Routed />
+      </StoreProvider>
+    </BrowserRouter>
+  );
+}

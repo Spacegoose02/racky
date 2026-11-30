@@ -1,0 +1,90 @@
+import { useCallback, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
+import { api, attachmentMarkdown } from "../api";
+
+/**
+ * Paste (Ctrl+V), drag-and-drop and file-picker uploads for a markdown textarea.
+ * Each file is uploaded and a markdown link/image is inserted at the cursor.
+ */
+export function useUploads(
+  ref: RefObject<HTMLTextAreaElement | null>,
+  value: string,
+  setValue: (v: string) => void,
+  opts: { noteId?: string; onError?: (msg: string) => void } = {},
+) {
+  const [uploading, setUploading] = useState(0);
+  const [dragging, setDragging] = useState(false);
+
+  const insert = useCallback(
+    (text: string) => {
+      const el = ref.current;
+      const start = el?.selectionStart ?? value.length;
+      const end = el?.selectionEnd ?? value.length;
+      const before = value.slice(0, start);
+      const pad = before && !before.endsWith("\n") ? "\n" : "";
+      const next = before + pad + text + "\n" + value.slice(end);
+      setValue(next);
+      requestAnimationFrame(() => {
+        if (!el) return;
+        const pos = start + pad.length + text.length + 1;
+        el.focus();
+        el.setSelectionRange(pos, pos);
+      });
+      return next;
+    },
+    [ref, value, setValue],
+  );
+
+  const uploadFiles = useCallback(
+    async (files: File[]) => {
+      if (!files.length) return;
+      setUploading((n) => n + files.length);
+      const links: string[] = [];
+      for (const f of files) {
+        try {
+          links.push(attachmentMarkdown(await api.upload(f, opts.noteId)));
+        } catch (e) {
+          opts.onError?.(`Upload of ${f.name} failed: ${(e as Error).message}`);
+        } finally {
+          setUploading((n) => n - 1);
+        }
+      }
+      if (links.length) insert(links.join("\n"));
+    },
+    [insert, opts],
+  );
+
+  const handlers = {
+    onPaste: (e: ClipboardEvent<HTMLTextAreaElement>) => {
+      const files = Array.from(e.clipboardData.files);
+      if (files.length) {
+        e.preventDefault();
+        uploadFiles(files);
+      }
+    },
+    onDragOver: (e: DragEvent) => {
+      if (e.dataTransfer.types.includes("Files")) {
+        e.preventDefault();
+        setDragging(true);
+      }
+    },
+    onDragLeave: () => setDragging(false),
+    onDrop: (e: DragEvent) => {
+      setDragging(false);
+      const files = Array.from(e.dataTransfer.files);
+      if (files.length) {
+        e.preventDefault();
+        uploadFiles(files);
+      }
+    },
+  };
+
+  const pick = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.onchange = () => uploadFiles(Array.from(input.files ?? []));
+    input.click();
+  };
+
+  return { handlers, uploading, dragging, pick, insert };
+}

@@ -1,20 +1,22 @@
-# Racky on Unraid (or any Docker host).
-# Put Racky behind Nginx Proxy Manager + Tinyauth, and do NOT publish port 8080 to
-# the internet directly: Racky trusts the Remote-User header that Tinyauth sets.
+# Racky with Docker Compose (Unraid Compose Manager plugin, or any Docker host).
+# Easiest on Unraid is unraid/install.sh instead; see docs/deploy-unraid.md.
 services:
   racky:
-    image: git.sgiu.net/spacegoose02/racky:latest
-    # build: .        # use this instead to build from the repo
+    build: .                     # run from a checkout of the repo
+    image: racky:latest
     container_name: racky
     restart: unless-stopped
     environment:
-      RACKY_TRUST_PROXY_HEADERS: "true"
-      RACKY_ADMIN_USERS: ""            # comma-separated usernames from Tinyauth
-      RACKY_PUBLIC_URL: "https://notes.sgiu.net"
+      RACKY_ADMIN_USER: "admin"
+      RACKY_ADMIN_PASSWORD: "change-me"     # built-in sign-in; remove to rely on Tinyauth only
+      RACKY_TRUST_PROXY_HEADERS: "false"    # "true" behind Nginx Proxy Manager + Tinyauth
+      RACKY_PUBLIC_URL: ""                  # e.g. https://notes.sgiu.net
       RACKY_BACKUP_INTERVAL_HOURS: "24"
       RACKY_BACKUP_KEEP: "14"
       TZ: "America/Chicago"
+      PUID: "99"
+      PGID: "100"
     volumes:
       - /mnt/user/appdata/racky:/data
     ports:
-      - "8080:8080"   # LAN only; expose to the internet through NPM
+      - "8080:8080"

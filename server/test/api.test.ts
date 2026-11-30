@@ -59,6 +59,32 @@ describe("auth", () => {
   });
 });
 
+describe("password sign-in", () => {
+  it("is off unless a password is set", async () => {
+    expect((await t.call("GET", "/api/auth")).body.passwordLogin).toBe(false);
+    expect((await t.call("POST", "/api/login", { body: { username: "admin", password: "x" } })).status).toBe(404);
+  });
+  it("logs in with a cookie session and logs out", async () => {
+    const s = setup({ RACKY_ADMIN_PASSWORD: "hunter2hunter2", RACKY_TRUST_PROXY_HEADERS: "false" });
+    expect((await s.call("POST", "/api/login", { body: { username: "admin", password: "nope" } })).status).toBe(401);
+    const ok = await s.call("POST", "/api/login", { body: { username: "Admin", password: "hunter2hunter2" } });
+    expect(ok.status).toBe(200);
+    const cookie = ok.headers.get("set-cookie")!.split(";")[0]!;
+    expect(ok.headers.get("set-cookie")).toMatch(/HttpOnly/i);
+    const me = await s.call("GET", "/api/me", { headers: { cookie } });
+    expect(me.body).toMatchObject({ via: "session", user: { username: "admin", isAdmin: true } });
+    await s.call("POST", "/api/logout", { headers: { cookie } });
+    expect((await s.call("GET", "/api/me", { headers: { cookie } })).status).toBe(401);
+    s.cleanup();
+  });
+  it("slows down guessing", async () => {
+    const s = setup({ RACKY_ADMIN_PASSWORD: "right-password" });
+    for (let i = 0; i < 5; i++) await s.call("POST", "/api/login", { body: { username: "admin", password: "wrong" } });
+    expect((await s.call("POST", "/api/login", { body: { username: "admin", password: "right-password" } })).status).toBe(429);
+    s.cleanup();
+  });
+});
+
 describe("notebooks", () => {
   it("creates unique slugs and rejects reserved ones", async () => {
     const a = await notebook(alice, "Binge Bandit");
@@ -140,6 +166,32 @@ describe("notes", () => {
     const p2 = await t.call("GET", `/api/notes?limit=3&before=${encodeURIComponent(p1.body.nextCursor)}`, { token: alice });
     expect(p2.body.notes).toHaveLength(2);
     expect(p2.body.nextCursor).toBeNull();
+  });
+});
+
+describe("addresses and pasted files", () => {
+  it("slug follows the title until the note is public", async () => {
+    const nb = await notebook(alice);
+    const n = await note(alice, nb.id, "# Draft\nx");
+    expect(n.slug).toBe("draft");
+    const r = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Install guide\nx" } });
+    expect(r.body.note.slug).toBe("install-guide");
+    await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { visibility: "public" } });
+    const r2 = await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Install guide v2\nx" } });
+    expect(r2.body.note.slug).toBe("install-guide");
+  });
+  it("files pasted before saving belong to the note that links them", async () => {
+    const nb = await notebook(alice, "Docs", { visibility: "public" });
+    const up = await t.call("POST", "/api/attachments?filename=shot.png", { token: alice, raw: "img", headers: { "content-type": "image/png" } });
+    expect((await t.call("GET", up.body.url)).status).toBe(404);
+    const n = await note(alice, nb.id, `# Shot\n![shot](${up.body.url})`);
+    expect((await t.call("GET", up.body.url)).status).toBe(200);
+    expect((await t.call("GET", `/api/notes/${n.id}/attachments`, { token: alice })).body.attachments).toHaveLength(1);
+    // someone else can't claim your upload by linking it
+    const up2 = await t.call("POST", "/api/attachments?filename=a.png", { token: alice, raw: "x" });
+    const bobNb = await notebook(bob, "B", { visibility: "public" });
+    await note(bob, bobNb.id, `![x](${up2.body.url})`);
+    expect((await t.call("GET", up2.body.url)).status).toBe(404);
   });
 });
 

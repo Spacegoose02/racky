@@ -3,7 +3,6 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { serveStatic } from "@hono/node-server/serve-static";
 import type { Ctx } from "./services/context.js";
 import { identify, requireActor, type Env } from "./auth.js";
 import { HttpError, badRequest } from "./util.js";
@@ -15,6 +14,8 @@ import * as A from "./services/attachments.js";
 import { pullChanges } from "./services/sync.js";
 import { publicNotebook, publicNoteBySlug } from "./services/publicPages.js";
 import { runBackup } from "./backup.js";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { SESSION_COOKIE, checkLogin, createSession, endSession } from "./services/sessions.js";
 
 export const VERSION = "0.1.0";
 
@@ -44,6 +45,33 @@ export function createApp(ctx: Ctx) {
   app.use("*", identify(ctx));
 
   app.get("/api/health", (c) => c.json({ ok: true, version: VERSION }));
+
+  // ---- Built-in sign-in (only when RACKY_ADMIN_PASSWORD is set) ----
+  app.get("/api/auth", (c) => c.json({ passwordLogin: !!ctx.config.loginPassword, proxyLogin: ctx.config.trustProxyHeaders }));
+  const failures = new Map<string, { n: number; until: number }>();
+  app.post("/api/login", async (c) => {
+    if (!ctx.config.loginPassword) throw new HttpError(404, "not_found", "password sign-in is turned off");
+    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+    const f = failures.get(ip);
+    if (f && f.until > Date.now()) throw new HttpError(429, "slow_down", "too many attempts, wait a minute");
+    const body = await json(c.req.raw, z.object({ username: z.string().max(200), password: z.string().max(500) }));
+    const user = checkLogin(ctx, body.username, body.password);
+    if (!user) {
+      const n = (f?.n ?? 0) + 1;
+      failures.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
+      throw new HttpError(401, "unauthorized", "wrong username or password");
+    }
+    failures.delete(ip);
+    const s = createSession(ctx, user.id);
+    setCookie(c, SESSION_COOKIE, s.token, { httpOnly: true, sameSite: "Lax", path: "/", maxAge: s.maxAge, secure: ctx.config.secureCookies });
+    return c.json({ user: publicUser(user) });
+  });
+  app.post("/api/logout", (c) => {
+    const t = getCookie(c, SESSION_COOKIE);
+    if (t) endSession(ctx, t);
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.body(null, 204);
+  });
 
   // ---- Public pages (no sign-in) ----
   app.get("/api/public/:nb", (c) => c.json(publicNotebook(ctx, c.req.param("nb"))));
@@ -119,6 +147,7 @@ export function createApp(ctx: Ctx) {
         trash: qBool(q.trash),
         limit: q.limit ? Number(q.limit) : undefined,
         before: q.before,
+        full: qBool(q.full),
       }),
     );
   });
@@ -188,10 +217,21 @@ export function createApp(ctx: Ctx) {
   // ---- Web app ----
   const webDir = ctx.config.webDir;
   if (webDir && fs.existsSync(path.join(webDir, "index.html"))) {
-    const root = path.relative(process.cwd(), webDir) || ".";
-    app.use("/*", serveStatic({ root }));
     const index = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
-    app.get("*", (c) => c.html(index)); // client-side routing, incl. notes.sgiu.net/<notebook>/<note>
+    app.get("*", (c) => {
+      const rel = path.normalize(decodeURIComponent(new URL(c.req.url).pathname)).replace(/^([/\\])+/, "");
+      const file = path.join(webDir, rel);
+      if (rel && file.startsWith(webDir + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
+        const immutable = rel.startsWith("assets" + path.sep) || rel.startsWith("assets/");
+        return c.body(Readable.toWeb(fs.createReadStream(file)) as ReadableStream, 200, {
+          "Content-Type": type,
+          "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
+        });
+      }
+      // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>
+      return c.html(index, 200, { "Cache-Control": "no-cache" });
+    });
   } else {
     app.get("/", (c) =>
       c.html(`<!doctype html><meta charset="utf-8"><title>Racky</title>
@@ -203,6 +243,21 @@ export function createApp(ctx: Ctx) {
 
   return app;
 }
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".txt": "text/plain; charset=utf-8",
+};
 
 function sourceOf(h: string | undefined): N.Source {
   return (["web", "sync", "mcp", "import"] as const).find((s) => s === h) ?? "api";

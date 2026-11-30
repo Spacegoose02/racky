@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 export interface Config {
@@ -16,6 +17,14 @@ export interface Config {
   /** Development only: every request without credentials is this user. Never set in production. */
   devUser: string | null;
   publicUrl: string | null;
+  /**
+   * Built-in sign-in for one admin account, for trying Racky on the LAN or as a fallback
+   * when Tinyauth is down. Off unless RACKY_ADMIN_PASSWORD is set.
+   */
+  loginUser: string;
+  loginPassword: string | null;
+  /** Set the Secure flag on the session cookie (when served over https). */
+  secureCookies: boolean;
   webDir: string | null;
 }
 
@@ -42,6 +51,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       .filter(Boolean),
     devUser: env.RACKY_DEV_USER?.trim() || null,
     publicUrl: env.RACKY_PUBLIC_URL?.replace(/\/$/, "") || null,
-    webDir: env.RACKY_WEB_DIR ? path.resolve(env.RACKY_WEB_DIR) : null,
+    loginUser: env.RACKY_ADMIN_USER?.trim() || "admin",
+    loginPassword: env.RACKY_ADMIN_PASSWORD || null,
+    secureCookies: bool(env.RACKY_SECURE_COOKIES, (env.RACKY_PUBLIC_URL ?? "").startsWith("https://")),
+    webDir: env.RACKY_WEB_DIR ? path.resolve(env.RACKY_WEB_DIR) : defaultWebDir(),
   };
+}
+
+/** web/dist next to the server, when it has been built. */
+function defaultWebDir(): string | null {
+  const dir = path.resolve(import.meta.dirname, "../../web/dist");
+  return fs.existsSync(path.join(dir, "index.html")) ? dir : null;
 }

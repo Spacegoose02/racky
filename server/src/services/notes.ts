@@ -106,6 +106,16 @@ function setTags(ctx: Ctx, noteId: string, content: string) {
   for (const t of extractTags(content)) ins.run(noteId, t);
 }
 
+/**
+ * Files pasted into a note before it was saved are uploaded unattached. Once the note
+ * references them (/api/attachments/<id>), they belong to it, so they share its visibility.
+ */
+function claimAttachments(ctx: Ctx, noteId: string, userId: string, content: string) {
+  const ids = [...content.matchAll(/\/api\/attachments\/([0-9a-f]{24})/g)].map((m) => m[1]!);
+  const upd = ctx.db.prepare("UPDATE attachments SET note_id = ? WHERE id = ? AND note_id IS NULL AND owner_id = ?");
+  for (const id of new Set(ids)) upd.run(noteId, id, userId);
+}
+
 function addRevision(ctx: Ctx, n: { id: string; version: number; title: string; content: string }, userId: string, source: Source, conflict = false) {
   ctx.db
     .prepare(
@@ -142,6 +152,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
         nextSeq(ctx.db),
       );
     setTags(ctx, id, input.content);
+    claimAttachments(ctx, id, actor.user.id, input.content);
     addRevision(ctx, { id, version: 1, title, content: input.content }, actor.user.id, source);
   })();
   return noteView(ctx, rawNote(ctx, id)!);
@@ -167,9 +178,15 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
     patch.title !== undefined ? patch.title || deriveTitle(content) : patch.content !== undefined && note.title === deriveTitle(note.content) ? deriveTitle(content) : note.title;
   const textChanged = content !== note.content || title !== note.title;
   const version = textChanged ? note.version + 1 : note.version;
+  // The address follows the title while it is still the automatic one and nobody outside
+  // can have linked to it yet (note not public). Public addresses stay put unless set by hand.
+  const { nb: curNb } = requireNotebook(ctx, actor, note.notebook_id, "read");
+  const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
+  const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
+  const followTitle = patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
   const slug =
-    patch.slug !== undefined || notebookId !== note.notebook_id
-      ? uniqueNoteSlug(ctx, notebookId, patch.slug || note.slug, note.id)
+    patch.slug !== undefined || notebookId !== note.notebook_id || followTitle
+      ? uniqueNoteSlug(ctx, notebookId, patch.slug || (followTitle ? title : note.slug), note.id)
       : note.slug;
 
   ctx.db.transaction(() => {
@@ -194,6 +211,7 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
       );
     if (textChanged) {
       setTags(ctx, note.id, content);
+      claimAttachments(ctx, note.id, actor.user.id, content);
       addRevision(ctx, { id: note.id, version, title, content }, actor.user.id, source, conflict);
     }
   })();
@@ -221,6 +239,8 @@ export interface ListFilter {
   limit?: number;
   /** Return notes updated before this ISO timestamp (pagination cursor). */
   before?: string;
+  /** Include full content instead of a 280-char excerpt (memo stream). */
+  full?: boolean;
 }
 
 export function listNotes(ctx: Ctx, actor: Actor, f: ListFilter) {
@@ -257,7 +277,7 @@ export function listNotes(ctx: Ctx, actor: Actor, f: ListFilter) {
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
-    notes: page.map((r) => noteView(ctx, r, { content: false })),
+    notes: page.map((r) => noteView(ctx, r, { content: !!f.full })),
     nextCursor: more ? page[page.length - 1]!.updated_at : null,
   };
 }

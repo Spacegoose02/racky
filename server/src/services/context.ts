@@ -20,5 +20,5 @@ export interface User {
 export interface Actor {
   user: User;
   scope: "read" | "write";
-  via: "proxy" | "token" | "dev";
+  via: "proxy" | "token" | "session" | "dev";
 }

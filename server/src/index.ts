@@ -11,8 +11,11 @@ const db = openDb(config.dbPath);
 const ctx = { db, config };
 
 if (config.devUser) console.warn(`[racky] DEV MODE: every anonymous request is user "${config.devUser}". Never use this in production.`);
-if (!config.trustProxyHeaders && !config.devUser)
-  console.warn("[racky] RACKY_TRUST_PROXY_HEADERS is off: only API tokens can sign in. Create one with `racky create-token <user> <name>`.");
+if (config.loginPassword) console.log(`[racky] Password sign-in is on for user "${config.loginUser}".`);
+if (!config.trustProxyHeaders && !config.devUser && !config.loginPassword)
+  console.warn(
+    "[racky] No way to sign in from a browser: set RACKY_ADMIN_PASSWORD (simple login) or RACKY_TRUST_PROXY_HEADERS=true (Tinyauth). API tokens still work.",
+  );
 
 scheduleBackups(ctx);
 const server = serve({ fetch: createApp(ctx).fetch, port: config.port }, (info) => {

@@ -1,29 +1,43 @@
-# Deploy Racky on Unraid
+# Racky on Unraid
 
-## 1. Container
+## Install (one command)
 
-Use `docker-compose.yml` (Compose Manager plugin), or add a container by hand:
+1. In Unraid, open the **Terminal** (top right `>_` icon).
+2. Paste this and press Enter:
 
-| Setting | Value |
-|---|---|
-| Repository | `git.sgiu.net/spacegoose02/racky:latest` (once CI publishes it) or build from the repo |
-| Port | container `8080` → host port of your choice, LAN only |
-| Path | `/data` → `/mnt/user/appdata/racky` |
-| Env | `RACKY_TRUST_PROXY_HEADERS=true`, `RACKY_PUBLIC_URL=https://notes.sgiu.net`, `TZ` |
+   ```bash
+   curl -fsSL https://git.sgiu.net/underwood02/racky/raw/branch/main/unraid/install.sh | bash
+   ```
+
+   If the repo is private, create a token in Forgejo (Settings > Applications, read access to
+   repositories) and run it like this instead:
+
+   ```bash
+   curl -fsSL -H "Authorization: token YOUR_TOKEN" https://git.sgiu.net/underwood02/racky/raw/branch/main/unraid/install.sh | FORGEJO_TOKEN=YOUR_TOKEN bash
+   ```
+
+3. It downloads the code, builds the image (a minute or two), starts the container and prints
+   the address and the admin password. Open the address and sign in as `admin`.
+
+Racky then shows up on the **Docker** tab like any other container (start, stop, logs, WebUI).
+
+- **Update:** run the same command again. Your notes stay.
+- **Other port:** `... | PORT=8090 bash`
+- **Settings / password:** edit `/mnt/user/appdata/racky/racky.env`, then run the command again.
 
 Everything Racky stores is in `/mnt/user/appdata/racky`:
-`racky.db` (+ `-wal`, `-shm`), `attachments/`, `backups/`.
+`racky.db` (+ `-wal`, `-shm`), `attachments/`, `backups/`, `racky.env`.
 
-## 2. Backups
+## Backups
 
-- Racky snapshots the database every 24 h into `backups/` and keeps 14 (`RACKY_BACKUP_*`).
-- Back up the whole appdata folder (Appdata Backup plugin) to also get attachments.
+- Racky snapshots the database every 24 h into `backups/` and keeps 14.
+- Back up the whole `appdata/racky` folder (Appdata Backup plugin) to also get attachments.
 - Restore: stop the container, copy a `backups/racky-*.db` over `racky.db`,
   delete `racky.db-wal` and `racky.db-shm`, start it again.
 
-## 3. Nginx Proxy Manager + Tinyauth
+## Later: notes.sgiu.net with Nginx Proxy Manager + Tinyauth
 
-Proxy host `notes.sgiu.net` → `http://<unraid-ip>:<port>`, SSL on, websockets on,
+Proxy host `notes.sgiu.net` → `http://<unraid-ip>:8080`, SSL on, websockets on,
 and in **Advanced** raise the upload limit:
 
 ```nginx
@@ -31,26 +45,30 @@ client_max_body_size 1100m;
 proxy_request_buffering off;
 ```
 
-Then add Tinyauth forward-auth the way the Tinyauth docs describe for NPM, and pass its
+Then add Tinyauth forward-auth the way the Tinyauth docs describe for NPM, pass its
 user headers to Racky with `proxy_set_header Remote-User ...` (and Email, Name) from the
-auth response. Setting the header from the auth response also overwrites any value a
-client tries to send, which is what makes trusting it safe.
+auth response, and set `RACKY_TRUST_PROXY_HEADERS=true` in `racky.env`. Setting the header
+from the auth response also overwrites any value a client sends, which is what makes trusting it safe.
+Once that's on, don't expose port 8080 to the internet directly.
 
 **Paths that must skip the Tinyauth login** (TODO: confirm exact config):
 
-- `/api/public/` and public note pages (anonymous readers of setup guides)
-- `/api/health`
-- `/api/attachments/` (Racky itself checks access)
+- `/api/public/`, `/api/health`, `/api/attachments/`, and public note pages
 - any request with `Authorization: Bearer` (desktop/Android apps, MCP, scripts)
 
-Racky checks permissions on all of these itself, so skipping Tinyauth there is safe as long as
-Racky never sees a forged `Remote-User` header.
+Racky checks permissions on all of these itself.
 
-## 4. First run
+The built-in password sign-in keeps working alongside Tinyauth, as a fallback.
 
-The first user to sign in becomes admin. For agents and apps, create a token in the web app
-(not built yet) or from the Unraid console:
+## Tokens for agents and apps
+
+Create them in Racky under **Settings > API tokens**, or from the terminal:
 
 ```bash
-docker exec -it racky node server/dist/cli.js create-token <your-tinyauth-username> claude write
+docker exec -it racky node server/dist/cli.js create-token admin claude write
 ```
+
+## Unraid template (optional, later)
+
+`unraid/racky.xml` is a regular Unraid template for when CI publishes the image to the Forgejo
+registry (`git.sgiu.net/underwood02/racky:latest`). Until then, use the install script.

@@ -13,6 +13,12 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 | GET | `/public/:notebookSlug/:noteSlug` | one public note with content |
 | GET | `/attachments/:id` | download; public if the note is public. Supports `Range`. `?download` forces a save dialog |
 
+## Sign-in (built-in, only when `RACKY_ADMIN_PASSWORD` is set)
+| GET | `/auth` | `{ passwordLogin, proxyLogin }` |
+|---|---|---|
+| POST | `/login` | `{ username, password }` → sets `racky_session` cookie |
+| POST | `/logout` | |
+
 ## Account
 | GET | `/me` | current user, `via` (proxy/token/dev), `scope` |
 |---|---|---|
@@ -29,7 +35,7 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 | DELETE | `/notebooks/:idOrSlug` | owner only, trashes its notes too |
 
 ## Notes
-| GET | `/notes` | `?notebook= &tag= &pinned= &kind= &trash=true &limit= &before=<nextCursor>` → `{ notes (excerpt), nextCursor }` |
+| GET | `/notes` | `?notebook= &tag= &pinned= &kind= &trash=true &limit= &before=<nextCursor> &full=true` → `{ notes, nextCursor }` (280-char `excerpt` unless `full=true`) |
 |---|---|---|
 | POST | `/notes` | `{ notebookId, content, title?, slug?, pinned?, kind?, visibility?, id? }` |
 | GET | `/notes/:id` | full note |

@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<!-- Unraid template, for when the image is published to the Forgejo registry by CI.
+     Copy to /boot/config/plugins/dockerMan/templates-user/my-racky.xml, then Docker > Add Container > Template: racky.
+     Until then use unraid/install.sh, which builds the image on the server. -->
+<Container version="2">
+  <Name>racky</Name>
+  <Repository>git.sgiu.net/underwood02/racky:latest</Repository>
+  <Registry>https://git.sgiu.net/underwood02/racky</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://git.sgiu.net/underwood02/racky</Support>
+  <Project>https://git.sgiu.net/underwood02/racky</Project>
+  <Overview>Racky: self-hosted notebook, memos and knowledge base. Markdown notes, tags, history, search, attachments, public guide pages, and API access for AI agents.</Overview>
+  <Category>Productivity: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Icon>https://git.sgiu.net/underwood02/racky/raw/branch/main/web/public/racky.png</Icon>
+  <Config Name="Web port" Target="8080" Default="8080" Mode="tcp" Description="Port for the web app" Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/racky" Mode="rw" Description="Database, attachments and backups" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/racky</Config>
+  <Config Name="Admin user" Target="RACKY_ADMIN_USER" Default="admin" Mode="" Description="Username for the built-in sign-in" Type="Variable" Display="always" Required="false" Mask="false">admin</Config>
+  <Config Name="Admin password" Target="RACKY_ADMIN_PASSWORD" Default="" Mode="" Description="Turns on the built-in sign-in. Leave empty if you only use Tinyauth." Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Trust Tinyauth headers" Target="RACKY_TRUST_PROXY_HEADERS" Default="false" Mode="" Description="true only when Racky is reached through Nginx Proxy Manager + Tinyauth" Type="Variable" Display="always" Required="false" Mask="false">false</Config>
+  <Config Name="Public URL" Target="RACKY_PUBLIC_URL" Default="" Mode="" Description="e.g. https://notes.sgiu.net" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Upload limit (bytes)" Target="RACKY_MAX_UPLOAD_BYTES" Default="1073741824" Mode="" Description="1 GB by default" Type="Variable" Display="advanced" Required="false" Mask="false">1073741824</Config>
+  <Config Name="Backup every (hours)" Target="RACKY_BACKUP_INTERVAL_HOURS" Default="24" Mode="" Description="0 turns backups off" Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
+  <Config Name="Backups to keep" Target="RACKY_BACKUP_KEEP" Default="14" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">14</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

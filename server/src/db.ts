@@ -123,6 +123,16 @@ const MIGRATIONS: string[] = [
     INSERT INTO notes_fts(rowid, title, content) VALUES (new.rowid, new.title, new.content);
   END;
   `,
+  /* 2: browser sessions for the built-in password sign-in */ `
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+  );
+  CREATE INDEX sessions_user ON sessions(user_id);
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

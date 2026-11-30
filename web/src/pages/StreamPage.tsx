@@ -1,0 +1,92 @@
+import { useCallback, useEffect, useState } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
+import { api, type Note } from "../api";
+import { useStore } from "../store";
+import { Composer } from "../components/Composer";
+import { NoteCard } from "../components/NoteCard";
+import { NotebookDialog } from "../components/NotebookDialog";
+import { Icon } from "../components/Icon";
+import { dayLabel } from "../util";
+
+/** The memo timeline: all notes, one notebook, a tag, pinned, or the trash. */
+export function StreamPage({ trash }: { trash?: boolean }) {
+  const { slug } = useParams();
+  const [params] = useSearchParams();
+  const { notebooks, toast } = useStore();
+  const tag = params.get("tag") ?? undefined;
+  const pinned = params.get("pinned") ? true : undefined;
+  const nb = slug ? notebooks.find((n) => n.slug === slug) : undefined;
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [editNb, setEditNb] = useState(false);
+
+  const load = useCallback(
+    async (before?: string) => {
+      if (slug && !nb) return;
+      setLoading(true);
+      try {
+        const r = await api.notes({ notebook: nb?.id, tag, pinned, trash, before, full: true, limit: 40 });
+        setNotes((prev) => (before ? [...prev, ...r.notes] : r.notes));
+        setCursor(r.nextCursor);
+      } catch (e) {
+        toast((e as Error).message);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [nb, slug, tag, pinned, trash, toast],
+  );
+
+  useEffect(() => { load(); }, [load]);
+
+  if (slug && !nb && notebooks.length) return <div className="page"><p className="muted">Notebook not found.</p></div>;
+
+  const title = trash ? "Trash" : nb ? nb.title : tag ? `#${tag}` : pinned ? "Pinned" : "All notes";
+  // Pinned notes stay on top; the rest are grouped by day, like a timeline.
+  const pinnedNotes = trash ? [] : notes.filter((n) => n.pinned);
+  const rest = trash ? notes : notes.filter((n) => !n.pinned);
+  const groups: { label: string; items: Note[] }[] = [];
+  for (const n of rest) {
+    const label = dayLabel(trash ? n.deletedAt! : n.updatedAt);
+    const g = groups[groups.length - 1];
+    if (g?.label === label) g.items.push(n);
+    else groups.push({ label, items: [n] });
+  }
+
+  const onChange = (id: string) => (n: Note | null) =>
+    setNotes((prev) => (n ? prev.map((x) => (x.id === id ? { ...x, ...n } : x)) : prev.filter((x) => x.id !== id)));
+
+  return (
+    <div className="page stream">
+      <div className="page-head">
+        <h1>{title}</h1>
+        {nb && nb.role === "owner" && (
+          <button className="icon-btn" title="Notebook settings" onClick={() => setEditNb(true)}><Icon name="gear" /></button>
+        )}
+        {nb?.visibility === "public" && (
+          <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer"><Icon name="globe" size={13} /> Public page</a>
+        )}
+      </div>
+      {nb?.description && <p className="muted">{nb.description}</p>}
+      {!trash && !pinned && (nb?.role !== "viewer") && (
+        <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
+      )}
+      {pinnedNotes.map((n) => <NoteCard key={n.id} note={n} onChange={onChange(n.id)} />)}
+      {groups.map((g) => (
+        <section key={g.label}>
+          <h2 className="day">{g.label}</h2>
+          {g.items.map((n) => <NoteCard key={n.id} note={n} trash={trash} onChange={onChange(n.id)} />)}
+        </section>
+      ))}
+      {!loading && notes.length === 0 && (
+        <div className="empty">
+          <img src="/racky.png" alt="" />
+          <p>{trash ? "The trash is empty." : "Nothing here yet. Write your first memo above."}</p>
+        </div>
+      )}
+      {cursor && <button className="btn wide" disabled={loading} onClick={() => load(cursor)}>{loading ? "Loading…" : "Load more"}</button>}
+      {editNb && nb && <NotebookDialog notebook={nb} onClose={() => setEditNb(false)} />}
+    </div>
+  );
+}

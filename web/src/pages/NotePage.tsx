@@ -1,0 +1,244 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, formatBytes, timeAgo, type Attachment, type Note, type Revision } from "../api";
+import { useStore } from "../store";
+import { Markdown } from "../components/Markdown";
+import { useUploads } from "../components/useUploads";
+import { Icon } from "../components/Icon";
+import { VisibilityIcon } from "../components/NoteCard";
+
+type Mode = "write" | "split" | "preview";
+type SaveState = "saved" | "dirty" | "saving" | "error";
+
+/** Full editor for one note: markdown + preview, autosave, details, attachments and history. */
+export function NotePage() {
+  const { id = "" } = useParams();
+  const nav = useNavigate();
+  const { notebooks, toast, refresh } = useStore();
+  const [note, setNote] = useState<Note | null>(null);
+  const [content, setContent] = useState("");
+  const [title, setTitle] = useState("");
+  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem("racky.editorMode") as Mode) || (innerWidth > 1100 ? "split" : "write"));
+  const [state, setState] = useState<SaveState>("saved");
+  const [panel, setPanel] = useState<"details" | "history" | null>(innerWidth > 1300 ? "details" : null);
+  const [error, setError] = useState<string | null>(null);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<Note | null>(null);
+  noteRef.current = note;
+
+  const nb = note ? notebooks.find((n) => n.id === note.notebookId) : undefined;
+  const readOnly = !nb || nb.role === "viewer";
+
+  useEffect(() => {
+    setNote(null);
+    api.note(id).then((n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); }).catch((e) => setError(e.message));
+  }, [id]);
+  useEffect(() => localStorage.setItem("racky.editorMode", mode), [mode]);
+
+  const save = useCallback(async () => {
+    const n = noteRef.current;
+    if (!n) return;
+    setState("saving");
+    try {
+      const titleChanged = title !== n.title;
+      const r = await api.updateNote(n.id, { content, title: titleChanged ? title.trim() : undefined, baseVersion: n.version });
+      setNote(r.note);
+      // Untouched titles follow the first line, like the server does.
+      if (!titleChanged || title.trim() === "") setTitle(r.note.title);
+      setState((s) => (s === "saving" ? "saved" : s));
+      if (r.conflict) toast("This note was edited somewhere else too. Your version was kept; the other one is in History.");
+      refresh();
+    } catch (e) {
+      setState("error");
+      toast((e as Error).message);
+    }
+  }, [content, title, toast, refresh]);
+
+  // Autosave 1.2 s after typing stops.
+  useEffect(() => {
+    if (state !== "dirty") return;
+    const t = setTimeout(save, 1200);
+    return () => clearTimeout(t);
+  }, [state, content, title, save]);
+
+  // Ctrl/Cmd+S saves now. Warn before leaving with unsaved changes.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    };
+    const onLeave = (e: BeforeUnloadEvent) => { if (state === "dirty" || state === "saving") e.preventDefault(); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", onLeave);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("beforeunload", onLeave); };
+  }, [save, state]);
+
+  const edit = (v: string) => { setContent(v); setState("dirty"); };
+  const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
+
+  const patch = async (p: Parameters<typeof api.updateNote>[1]) => {
+    if (!note) return;
+    try {
+      const r = await api.updateNote(note.id, p);
+      setNote(r.note);
+      refresh();
+    } catch (e) { toast((e as Error).message); }
+  };
+
+  if (error) return <div className="page"><p className="muted">{error}</p><Link to="/">Back</Link></div>;
+  if (!note) return <div className="page"><p className="muted">Loading…</p></div>;
+
+  return (
+    <div className={`editor-page ${panel ? "with-panel" : ""}`}>
+      <div className="editor-main">
+        <div className="editor-bar">
+          <button className="icon-btn" title="Back" onClick={() => (history.length > 1 ? nav(-1) : nav("/"))}><Icon name="back" /></button>
+          {nb && <Link to={`/nb/${nb.slug}`} className="chip small">{nb.title}</Link>}
+          <span className={`save-state ${state}`}>{readOnly ? "Read only" : { saved: "Saved", dirty: "Editing…", saving: "Saving…", error: "Not saved" }[state]}</span>
+          <span className="grow" />
+          {uploading > 0 && <span className="muted small">Uploading {uploading}…</span>}
+          <div className="seg">
+            {(["write", "split", "preview"] as Mode[]).map((m) => (
+              <button key={m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m[0]!.toUpperCase() + m.slice(1)}</button>
+            ))}
+          </div>
+          {!readOnly && <button className="icon-btn" title="Attach files" onClick={pick}><Icon name="clip" /></button>}
+          <button className={`icon-btn ${panel === "history" ? "on" : ""}`} title="History" onClick={() => setPanel(panel === "history" ? null : "history")}><Icon name="history" /></button>
+          <button className={`icon-btn ${panel === "details" ? "on" : ""}`} title="Details" onClick={() => setPanel(panel === "details" ? null : "details")}><Icon name="more" /></button>
+        </div>
+        <input className="title-input" value={title} readOnly={readOnly} placeholder="Title" onChange={(e) => { setTitle(e.target.value); setState("dirty"); }} />
+        <div className={`editor-panes mode-${readOnly ? "preview" : mode}`}>
+          {!readOnly && mode !== "preview" && (
+            <textarea
+              ref={ref}
+              className={`editor-text ${dragging ? "dragging" : ""}`}
+              value={content}
+              onChange={(e) => edit(e.target.value)}
+              spellCheck
+              placeholder="Write in markdown. Paste or drop images and files."
+              {...handlers}
+              onKeyDown={(e) => {
+                if (e.key === "Tab") {
+                  // Tab indents instead of leaving the editor.
+                  e.preventDefault();
+                  const el = e.currentTarget, s = el.selectionStart, en = el.selectionEnd;
+                  edit(content.slice(0, s) + "  " + content.slice(en));
+                  requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
+                }
+              }}
+            />
+          )}
+          {(readOnly || mode !== "write") && (
+            <div className="editor-preview">
+              <Markdown onToggleTask={readOnly ? undefined : edit}>{content}</Markdown>
+            </div>
+          )}
+        </div>
+      </div>
+      {panel === "details" && <DetailsPanel note={note} readOnly={readOnly} onPatch={patch} onDeleted={() => nav(nb ? `/nb/${nb.slug}` : "/")} />}
+      {panel === "history" && (
+        <HistoryPanel
+          note={note}
+          readOnly={readOnly}
+          onRestored={(n) => { setNote(n); setContent(n.content ?? ""); setTitle(n.title); setState("saved"); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DetailsPanel({ note, readOnly, onPatch, onDeleted }: { note: Note; readOnly: boolean; onPatch: (p: Parameters<typeof api.updateNote>[1]) => void; onDeleted: () => void }) {
+  const { notebooks, toast, refresh } = useStore();
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const nb = notebooks.find((n) => n.id === note.notebookId);
+  const isPublic = note.visibility === "public" || (note.visibility === "inherit" && nb?.visibility === "public");
+  const publicUrl = nb ? `${location.origin}/${nb.slug}/${note.slug}` : "";
+
+  useEffect(() => { api.attachments(note.id).then(setFiles).catch(() => {}); }, [note.id, note.version]);
+
+  return (
+    <aside className="side-panel">
+      <h3>Details</h3>
+      <label>Notebook
+        <select disabled={readOnly} value={note.notebookId} onChange={(e) => onPatch({ notebookId: e.target.value })}>
+          {notebooks.filter((n) => n.role !== "viewer" || n.id === note.notebookId).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
+        </select>
+      </label>
+      <label>Type
+        <select disabled={readOnly} value={note.kind} onChange={(e) => onPatch({ kind: e.target.value as Note["kind"] })}>
+          <option value="memo">Memo</option><option value="note">Note</option><option value="guide">Guide</option>
+        </select>
+      </label>
+      <label>Visibility <VisibilityIcon note={note} nbVisibility={nb?.visibility} />
+        <select disabled={readOnly} value={note.visibility} onChange={(e) => onPatch({ visibility: e.target.value as Note["visibility"] })}>
+          <option value="inherit">Same as notebook ({nb?.visibility})</option>
+          <option value="private">Private</option>
+          <option value="public">Public</option>
+        </select>
+      </label>
+      <label>Address
+        <input disabled={readOnly} defaultValue={note.slug} key={note.slug} onBlur={(e) => e.target.value !== note.slug && onPatch({ slug: e.target.value })} />
+      </label>
+      {isPublic && (
+        <div className="public-link">
+          <a href={publicUrl} target="_blank" rel="noreferrer"><Icon name="globe" size={14} /> Public page</a>
+          <button className="link-btn small" onClick={() => { navigator.clipboard.writeText(publicUrl); toast("Link copied"); }}>Copy link</button>
+        </div>
+      )}
+      {!readOnly && (
+        <label className="check"><input type="checkbox" checked={note.pinned} onChange={(e) => onPatch({ pinned: e.target.checked })} /> Pinned</label>
+      )}
+      <p className="muted small">Version {note.version} · edited {timeAgo(note.updatedAt)}<br />Created {new Date(note.createdAt).toLocaleString()}</p>
+      {note.tags.length > 0 && <div className="tag-list">{note.tags.map((t) => <Link key={t} to={`/?tag=${encodeURIComponent(t)}`} className="tag">#{t}</Link>)}</div>}
+
+      <h3>Attachments</h3>
+      {files.length === 0 && <p className="muted small">None. Paste or drop files into the editor.</p>}
+      <ul className="files">
+        {files.map((f) => (
+          <li key={f.id}>
+            <a href={f.url + "?download"} title={f.filename}><Icon name="download" size={14} /> <span className="ellipsis">{f.filename}</span></a>
+            <span className="muted small">{formatBytes(f.size)}</span>
+            {!readOnly && <button className="icon-btn" title="Delete file" onClick={async () => { if (confirm(`Delete ${f.filename}?`)) { await api.deleteAttachment(f.id); setFiles(files.filter((x) => x.id !== f.id)); } }}><Icon name="x" size={14} /></button>}
+          </li>
+        ))}
+      </ul>
+      {!readOnly && <button className="btn danger wide" onClick={async () => { await api.deleteNote(note.id); toast("Moved to trash"); refresh(); onDeleted(); }}><Icon name="trash" size={16} /> Move to trash</button>}
+    </aside>
+  );
+}
+
+function HistoryPanel({ note, readOnly, onRestored }: { note: Note; readOnly: boolean; onRestored: (n: Note) => void }) {
+  const { toast } = useStore();
+  const [revs, setRevs] = useState<Revision[]>([]);
+  const [open, setOpen] = useState<Revision | null>(null);
+
+  useEffect(() => { api.history(note.id).then(setRevs); }, [note.id, note.version]);
+
+  return (
+    <aside className="side-panel">
+      <h3>History</h3>
+      <ul className="revs">
+        {revs.map((r) => (
+          <li key={r.version} className={open?.version === r.version ? "on" : ""}>
+            <button className="rev" onClick={async () => setOpen(await api.revision(note.id, r.version))}>
+              <b>v{r.version}</b> <span className="muted small">{timeAgo(r.createdAt)} · {r.source}</span>
+              {r.conflict && <span className="chip small warn" title="Saved over a newer version from another device">conflict</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <div className="rev-view">
+          <div className="rev-head">
+            <b>Version {open.version}</b><span className="grow" />
+            {!readOnly && open.version !== note.version && (
+              <button className="btn small" onClick={async () => { const n = await api.restore(note.id, open.version); onRestored(n); setOpen(null); toast(`Restored version ${open.version}`); }}>
+                <Icon name="restore" size={14} /> Restore
+              </button>
+            )}
+          </div>
+          <div className="rev-body"><Markdown>{open.content ?? ""}</Markdown></div>
+        </div>
+      )}
+    </aside>
+  );
+}

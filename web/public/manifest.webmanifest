@@ -1,0 +1,9 @@
+{
+  "name": "Racky",
+  "short_name": "Racky",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#14201a",
+  "theme_color": "#14201a",
+  "icons": [{ "src": "/racky.png", "sizes": "550x636", "type": "image/png", "purpose": "any" }]
+}
