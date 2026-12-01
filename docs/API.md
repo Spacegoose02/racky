@@ -178,6 +178,10 @@ standard y-websocket protocol: Yjs sync and awareness messages for one `Y.Text` 
 markdown. The server saves the text into the note (source `live`) about 1.5 s after the last change. Viewers receive
 changes; their own edits are ignored. Works with `y-websocket`'s `WebsocketProvider(base + "/api/live", noteId, doc, { params: { ticket } })`.
 
+## Demo content
+- `POST /admin/demo { publicSite?, repoDocs? }` (admins) -> 201 `{ made: [{ id, title, slug }], skipped: [slug] }`: adds the
+  demo notebooks (see docs/mcp.md, "Try it on the demo"). Notebooks whose address already exists are skipped.
+
 ## Ask your notes (see docs/ai.md)
 - `GET /ask` -> `{ enabled, provider, model }`.
 - `POST /ask { question, notebookId?, noteIds?, history?: [{ role: "user"|"assistant", content }] }` -> 409 when no model is

@@ -283,6 +283,14 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    prefix/suffix diff and maps the cursor through remote deltas; falls back to PATCH saving after 15 s offline.
    Not yet: other people's cursors drawn in the textarea, live title edits.)
 
+## Demo content
+
+`server/src/demo.ts` (`seedDemo`) builds the demo notebooks: `homelab-apps` (public doc site about the owner's apps,
+nested pages, published version `2026.12`), `project-tracker` (properties + board/table/calendar views), `ai-playground`
+(pinned AGENTS.md and practice tasks for MCP agents, memos) and `wavelength-docs` / `raccboard-docs` (repo sources).
+Existing slugs are skipped. Entry points: `POST /api/admin/demo`, the Settings > Demo content button, and
+`racky demo <username>` in cli.ts.
+
 ## Open questions for the owner
 
 - Exact NPM + Tinyauth config so that Bearer-token requests (apps, MCP) and public pages

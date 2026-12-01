@@ -221,6 +221,7 @@ const net = {
   saveTranscription: (b: { url?: string; key?: string | null; model?: string; language?: string }) => request<TranscriptionSettings>("PUT", "/admin/transcription", b),
   liveTicket: (noteId: string) => request<{ ticket: string; path: string; canWrite: boolean; editors: string[] }>("POST", `/notes/${noteId}/live`),
   askStatus: () => request<{ enabled: boolean; provider: string; model: string }>("GET", "/ask"),
+  addDemo: (b: { publicSite?: boolean; repoDocs?: boolean }) => request<{ made: { title: string; slug: string; id: string }[]; skipped: string[] }>("POST", "/admin/demo", b),
   aiSettings: () => request<AiSettings>("GET", "/admin/ai"),
   saveAi: (b: Partial<Omit<AiSettings, "hasKey" | "enabled">> & { key?: string | null }) => request<AiSettings>("PUT", "/admin/ai", b),
 

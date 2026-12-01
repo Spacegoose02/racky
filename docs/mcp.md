@@ -22,6 +22,17 @@ Other clients (`.mcp.json` style):
 On the LAN use `http://<unraid-ip>:8095/mcp`. Behind Tinyauth, `/mcp` must skip the Tinyauth
 login (requests carry a Bearer token, see deploy-unraid.md).
 
+## Try it on the demo
+
+Settings > **Demo content** (admins) adds an **AI Playground** notebook made for this. Connect an agent, then tell it:
+
+> Use the racky MCP server. Call `get_project_context("ai-playground")` and do the first open task in "Practice tasks".
+> Save your result in that notebook and add a line to `ai-playground/agent-log`.
+
+The same button adds **Homelab Apps** (a public doc site), **Project Tracker** (board, table and calendar views) and two
+notebooks of repo docs synced from GitHub. From a shell: `node server/dist/cli.js demo <username>` (add `--private`
+to keep the doc site private, `--no-repos` to skip the GitHub ones).
+
 ## Tools
 
 | Tool | What it does |

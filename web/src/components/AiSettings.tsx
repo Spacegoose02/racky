@@ -100,3 +100,40 @@ export function AiSettings() {
     </section>
   );
 }
+
+/** Admin: add the demo notebooks (doc site, project board, AI playground, repo docs). */
+export function DemoContent() {
+  const { me, toast, refresh } = useStore();
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<{ title: string; slug: string }[] | null>(null);
+  const [publicSite, setPublicSite] = useState(true);
+  if (!me?.isAdmin) return null;
+  const add = async () => {
+    setBusy(true);
+    try {
+      const r = await api.addDemo({ publicSite });
+      setMade(r.made);
+      refresh();
+      toast(r.made.length ? `Added ${r.made.length} demo notebook${r.made.length === 1 ? "" : "s"}` : "The demo notebooks are already here");
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <section className="card pad" id="demo">
+      <h2>Demo content (admins)</h2>
+      <p className="muted small">
+        Adds notebooks that show what Racky can do, written about your own projects: <b>Homelab Apps</b> (a doc site with
+        nested pages, callouts and a diagram), <b>Project Tracker</b> (board, table and calendar views), <b>AI Playground</b>
+        (a sandbox with practice tasks for AI agents over MCP) and <b>Wavelength docs</b> / <b>Raccboard docs</b> (kept in sync
+        from GitHub). Notebooks that already exist are left alone; delete any of them like a normal notebook.
+      </p>
+      <div className="row">
+        <label><input type="checkbox" checked={publicSite} onChange={(e) => setPublicSite(e.target.checked)} /> Make Homelab Apps a public site</label>
+        <span className="grow" />
+        <button className="btn primary" disabled={busy} onClick={add}>{busy ? "Adding…" : "Add demo notebooks"}</button>
+      </div>
+      {made && made.length > 0 && (
+        <p className="small">Added: {made.map((n, i) => <span key={n.slug}>{i > 0 && ", "}<Link to={`/nb/${n.slug}`}>{n.title}</Link></span>)}</p>
+      )}
+    </section>
+  );
+}

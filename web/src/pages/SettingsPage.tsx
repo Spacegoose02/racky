@@ -5,7 +5,7 @@ import { useStore } from "../store";
 import { Icon } from "../components/Icon";
 import { Integrations } from "../components/Integrations";
 import { CaptureSettings } from "../components/Capture";
-import { AiSettings } from "../components/AiSettings";
+import { AiSettings, DemoContent } from "../components/AiSettings";
 import { UserAdmin, YourAccount } from "../components/Accounts";
 import { OneNoteImport, ServerSettings } from "../components/OneNoteImport";
 import { THEMES, getTheme, setTheme, type ThemeId } from "../theme";
@@ -108,6 +108,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" --data-binary @AGENTS.md ${origin}
       <CaptureSettings />
 
       <AiSettings />
+
+      <DemoContent />
 
       <Integrations />
 

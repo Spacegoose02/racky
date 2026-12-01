@@ -37,6 +37,7 @@ import * as CAP from "./services/capture.js";
 import * as BOT from "./services/bots.js";
 import * as ASK from "./services/ask.js";
 import * as LIVE from "./services/live.js";
+import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
 
 export { VERSION };
@@ -556,6 +557,13 @@ export function createApp(ctx: Ctx) {
         await stream.writeSSE({ event: "error", data: JSON.stringify({ type: "error", ...err }) });
       }
     });
+  });
+  // Demo notebooks (Settings > Admin > Demo content).
+  api.post("/admin/demo", async (c) => {
+    ACC.requireAdmin(actor(c));
+    const body = await json(c.req.raw, z.object({ publicSite: z.boolean().optional(), repoDocs: z.boolean().optional() }));
+    const r = await seedDemo(ctx, actor(c), body);
+    return c.json({ made: r.made, skipped: r.skipped }, 201);
   });
   api.get("/admin/ai", (c) => {
     ACC.requireAdmin(actor(c));

@@ -5,10 +5,11 @@ import { getUserByName, upsertUser } from "./services/users.js";
 import { hashPassword } from "./services/accounts.js";
 import { createToken } from "./services/tokens.js";
 import { runBackup } from "./backup.js";
+import { seedDemo } from "./demo.js";
 
 const [cmd, ...args] = process.argv.slice(2);
-if (cmd !== "create-token" && cmd !== "backup" && cmd !== "reset-password") {
-  console.log("racky commands:\n  create-token <username> [name] [read|write]\n  reset-password <username> <new-password>\n  backup");
+if (cmd !== "create-token" && cmd !== "backup" && cmd !== "reset-password" && cmd !== "demo") {
+  console.log("racky commands:\n  create-token <username> [name] [read|write]\n  reset-password <username> <new-password>\n  backup\n  demo <username> [--private] [--no-repos]   add the demo notebooks");
   process.exit(cmd ? 1 : 0);
 }
 const config = loadConfig();
@@ -36,6 +37,18 @@ switch (cmd) {
     ctx.db.prepare("UPDATE users SET password_hash = ?, disabled_at = NULL WHERE id = ?").run(hashPassword(password), user.id);
     ctx.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
     console.log(`Password for ${user.username} changed.`);
+    break;
+  }
+  case "demo": {
+    const user = args[0] ? getUserByName(ctx, args[0]) : undefined;
+    if (!user) {
+      console.error("usage: racky demo <existing-username> [--private] [--no-repos]");
+      process.exit(1);
+    }
+    const r = await seedDemo(ctx, { user, scope: "write", via: "token" }, { publicSite: !args.includes("--private"), repoDocs: !args.includes("--no-repos") });
+    for (const n of r.made) console.log(`Made ${n.title} (/nb/${n.slug})`);
+    for (const s of r.skipped) console.log(`Skipped ${s}: already there`);
+    await r.syncing;
     break;
   }
   case "backup":
