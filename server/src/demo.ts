@@ -260,7 +260,27 @@ Give an AI one of these. Each one only needs the Racky MCP tools.
 - [ ] Find every app that runs in Docker and list its port and data folder, using Homelab Apps.
 - [ ] Search all notes for unchecked to-dos and group them by project.
 - [ ] Draft release notes for Racky from its page and save them to \`ai-playground/racky-release-notes\`.
+- [ ] Add a row for a new 2 TB drive at $89 to the sheet in \`ai-playground/homelab-costs\`, with a formula for its monthly cost like the others.
 - [ ] Link the Racky page to a Raccboard card for "Share to Racky on Android" (\`raccboard_link\`).
+`,
+  },
+  {
+    title: "Homelab costs",
+    slug: "homelab-costs",
+    content: `# Homelab costs
+
+Example numbers, to show a spreadsheet in a note. Click a cell to change it; the totals follow.
+Formulas start with \`=\` and work like Excel: \`=SUM(D2:D6)\`, \`=B2/C2\`, \`=IF(...)\`.
+
+\`\`\`sheet
+Item, Cost, Months, Per month, Note
+Unraid licence, 129, 60, =ROUND(B2/C2, 2), one-off
+Parity drive 8 TB, 159, 48, =ROUND(B3/C3, 2),
+UPS, 189, 60, =ROUND(B4/C4, 2),
+Power (about 60 W), 9.50, 1, =B5/C5, =IF(D5>10, "check", "ok")
+Domain, 12, 12, =B6/C6,
+Total, =SUM(B2:B6), , =SUM(D2:D6), =ROUND(D7*12, 0) & " a year"
+\`\`\`
 `,
   },
   {

@@ -42,6 +42,41 @@ names work too (important, caution, faq, abstract, error…).
 
 Each `---` starts a new column. On a narrow screen they stack.
 
+## Spreadsheets
+
+Pick **Spreadsheet** in the `/` menu, or write a `sheet` block yourself:
+
+````markdown
+```sheet
+Item, Qty, Price, Total
+Apples, 3, 0.50, =B2*C2
+Pears, 2, 0.75, =B3*C3
+Total, =SUM(B2:B3), , =SUM(D2:D3)
+```
+````
+
+Each line is a row and commas split the cells. A comma inside brackets, as in `=SUM(A1, B1)`, or inside
+"quotes", as in `"Smith, Jo"`, stays in its cell. Columns are A, B, C… and rows 1, 2, 3…, like Excel.
+
+In Preview or Split, the block shows as a grid you can edit:
+
+- Click a cell and start typing, or double-click it to change what's there. Enter goes down, Tab goes right,
+  Esc cancels, Delete clears.
+- The bar above the grid shows the cell's formula. While you type a formula, click another cell to put its
+  address in.
+- Paste a block of cells copied from Excel or Google Sheets and it fills the grid from the selected cell.
+- **+ Row** and **+ Col** add after the selected cell; **− Row** and **− Col** remove its row or column.
+
+A cell that starts with `=` is a formula. You can use cell references (`A1`, `$B$2`), ranges (`A1:C3`) and whole
+columns (`B:B`); `+ - * / ^`, `%`, `&` to join text, and comparisons (`= <> < > <= >=`). Functions:
+`SUM AVERAGE (AVG) MIN MAX MEDIAN COUNT COUNTA COUNTBLANK PRODUCT ROUND ROUNDUP ROUNDDOWN INT ABS SQRT POWER MOD
+IF IFERROR AND OR NOT SUMIF COUNTIF AVERAGEIF CONCAT LEN UPPER LOWER TRIM LEFT RIGHT TODAY PI`.
+Numbers can be written as `1200`, `$1,200` (in quotes, because of the comma) or `40%`. Mistakes show as
+`#DIV/0!`, `#REF!`, `#NAME?`, `#VALUE!`, `#CYCLE!` or `#ERROR!` in the cell instead of breaking the note.
+
+The note keeps the plain text, so agents and other editors can read and write sheets too. Word export shows the
+worked-out values as a table. A sheet inside a quote or callout shows its values but can't be edited in the grid.
+
 ## Embeds
 
 A link on a line by itself becomes a player for YouTube (privacy-enhanced), Vimeo, Loom, Spotify

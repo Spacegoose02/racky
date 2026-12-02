@@ -283,11 +283,21 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    prefix/suffix diff and maps the cursor through remote deltas; falls back to PATCH saving after 15 s offline.
    Not yet: other people's cursors drawn in the textarea, live title edits.)
 
+11. **Spreadsheets** (done, v0.21.0): a ```` ```sheet ```` fenced block holds rows of comma-split cells (commas inside
+   brackets or quotes stay put). `web/src/sheet.ts` parses, formats and evaluates it (tokenizer + precedence parser,
+   cell refs/ranges/whole columns, ~35 Excel functions, errors as `#DIV/0!` etc., cycles caught); `components/Sheet.tsx`
+   is the grid (formula bar, keys, click-to-pick refs while typing a formula, paste from Excel, add/remove rows and
+   columns). `Markdown.tsx` renders it from a module-level `Pre` so the grid keeps its selection across re-renders, and
+   writes back through `replaceSheet(md, line, body)` using the block's source line (offset by front matter) via the
+   same `onToggleTask` callback that ticks checkboxes. Word export turns sheets into tables of values. Tests in
+   `server/test/sheet.test.ts` import the web module directly. Not yet: sheets inside quotes/callouts are read-only,
+   no cell formatting, no sorting.
+
 ## Demo content
 
 `server/src/demo.ts` (`seedDemo`) builds the demo notebooks: `homelab-apps` (public doc site about the owner's apps,
 nested pages, published version `2026.12`), `project-tracker` (properties + board/table/calendar views), `ai-playground`
-(pinned AGENTS.md and practice tasks for MCP agents, memos) and `wavelength-docs` / `raccboard-docs` (repo sources).
+(pinned AGENTS.md and practice tasks for MCP agents, a `homelab-costs` spreadsheet, memos) and `wavelength-docs` / `raccboard-docs` (repo sources).
 Existing slugs are skipped. Entry points: `POST /api/admin/demo`, the Settings > Demo content button, and
 `racky demo <username>` in cli.ts.
 

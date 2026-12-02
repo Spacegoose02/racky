@@ -3,6 +3,7 @@
  * Headings, paragraphs, bold/italic/strike/code, links, lists and tasks, quotes, code blocks,
  * tables, horizontal rules and pictures (attachments are fetched with the device's sign-in).
  */
+import { compute, hasHeader, parseSheet } from "./sheet";
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, ImageRun, LevelFormat, Packer, Paragraph,
   ShadingType, Table, TableCell, TableRow, TextRun, WidthType, type ParagraphChild,
@@ -64,6 +65,26 @@ async function inline(nodes: PhrasingContent[], m: Marks = {}): Promise<Paragrap
 
 interface Ctx { listInstance: number }
 
+/** A ```sheet block exports as a table of its worked-out values. */
+function sheetTable(src: string): (Paragraph | Table)[] {
+  const grid = parseSheet(src);
+  const calc = compute(grid);
+  const head = hasHeader(grid);
+  const rows = grid.map((row, r) => new TableRow({
+    tableHeader: head && r === 0,
+    children: row.map((_, c) => {
+      const v = calc.value(r, c);
+      return new TableCell({
+        children: [new Paragraph({
+          children: [new TextRun({ text: calc.display(r, c), bold: head && r === 0 })],
+          alignment: typeof v === "number" ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        })],
+      });
+    }),
+  }));
+  return [new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }), new Paragraph({ children: [] })];
+}
+
 async function blocks(nodes: RootContent[], c: Ctx, opts: { level?: number; ordered?: { instance: number }; quote?: boolean } = {}): Promise<(Paragraph | Table)[]> {
   const out: (Paragraph | Table)[] = [];
   const indent = opts.quote ? { left: 480 } : undefined;
@@ -73,6 +94,7 @@ async function blocks(nodes: RootContent[], c: Ctx, opts: { level?: number; orde
       case "paragraph": out.push(new Paragraph({ children: await inline(n.children), indent, ...(opts.quote ? { border: { left: { style: BorderStyle.SINGLE, size: 12, color: "AAAAAA", space: 8 } } } : {}) })); break;
       case "thematicBreak": out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "BBBBBB", space: 1 } }, children: [] })); break;
       case "code":
+        if (n.lang?.toLowerCase() === "sheet") { out.push(...sheetTable(n.value)); break; }
         out.push(new Paragraph({
           shading: { type: ShadingType.CLEAR, fill: "F3F3F3", color: "auto" },
           children: n.value.split("\n").flatMap((line, i) => [new TextRun({ text: line, font: "Consolas", size: 19, ...(i ? { break: 1 } : {}) })]),

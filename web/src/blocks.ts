@@ -182,6 +182,7 @@ export function slashItems(): SlashItem[] {
     { id: "columns", label: "Two columns", hint: "▥", keywords: "layout side by side grid", insert: "> [!columns]\n> ‸Left\n>\n> ---\n>\n> Right" },
     { id: "columns3", label: "Three columns", hint: "▥", keywords: "layout grid", insert: "> [!columns]\n> ‸One\n>\n> ---\n>\n> Two\n>\n> ---\n>\n> Three" },
     { id: "table", label: "Table", hint: "|", keywords: "grid rows", insert: "| ‸Column | Column |\n| --- | --- |\n|  |  |\n" },
+    { id: "sheet", label: "Spreadsheet", hint: "=SUM", keywords: "excel cells formula calculate numbers budget grid table sheet", insert: "```sheet\n‸Item, Qty, Price, Total\nApples, 3, 0.50, =B2*C2\nPears, 2, 0.75, =B3*C3\nTotal, =SUM(B2:B3), , =SUM(D2:D3)\n```" },
     { id: "code", label: "Code block", hint: "```", keywords: "snippet pre", insert: "```‸\n\n```" },
     { id: "mermaid", label: "Diagram", hint: "mermaid", keywords: "chart flowchart graph sequence", insert: "```mermaid\nflowchart LR\n  A[‸Start] --> B[Finish]\n```" },
     { id: "math", label: "Math", hint: "$$", keywords: "equation latex katex formula", insert: "$$\n‸\n$$" },

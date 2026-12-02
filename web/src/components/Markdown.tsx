@@ -11,6 +11,8 @@ import { slugify } from "../util";
 import { WIKI_RE, wikiHref } from "../wikilinks";
 import { rehypeBlocks } from "../blocks";
 import { asList, splitFrontMatter } from "../props";
+import { replaceSheet } from "../sheet";
+import { Sheet, SheetEdit } from "./Sheet";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
@@ -127,9 +129,25 @@ function textOf(node: unknown): string {
   return "";
 }
 
+// Code and Pre are module-level (not made per render) so a sheet keeps its selected cell
+// while the note re-renders around it.
+function Code({ className, children: c, node: _node, ...rest }: ComponentProps<"code"> & { node?: unknown }) {
+  if (/language-mermaid/.test(className ?? "")) return <Mermaid code={String(c).trim()} />;
+  return <code className={className} {...rest}>{c}</code>;
+}
+
+function Pre({ children: c, node, ...rest }: ComponentProps<"pre"> & { node?: { position?: { start: { line: number } } } }) {
+  const child = (Array.isArray(c) ? c[0] : c) as { props?: { className?: string; children?: unknown } } | undefined;
+  const lang = child?.props?.className ?? "";
+  // Mermaid renders its own block, don't wrap it in <pre>
+  if (/language-mermaid/.test(lang)) return <>{c}</>;
+  if (/language-sheet\b/.test(lang)) return <Sheet src={textOf(child?.props?.children)} line={node?.position?.start.line} />;
+  return <pre {...rest}>{c}</pre>;
+}
+
 interface Props {
   children: string;
-  /** Called with the new markdown when a task-list checkbox is clicked. */
+  /** Called with the new markdown when a task-list checkbox is clicked or a sheet cell changes. */
   onToggleTask?: (next: string) => void;
   /** Notebook of the note being shown: [[links]] prefer notes in it. */
   notebookId?: string;
@@ -163,16 +181,8 @@ export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor
     h3: ({ children: c }) => <h3 id={slugify(textOf(c))}>{c}</h3>,
     img: ({ src, alt }) => <Media src={typeof src === "string" ? src : undefined} alt={alt} eager={eagerImages} />,
     a: FileLink,
-    code({ className, children: c, ...rest }) {
-      if (/language-mermaid/.test(className ?? "")) return <Mermaid code={String(c).trim()} />;
-      return <code className={className} {...rest}>{c}</code>;
-    },
-    pre({ children: c, ...rest }) {
-      // Mermaid renders its own block, don't wrap it in <pre>
-      const child = (Array.isArray(c) ? c[0] : c) as { props?: { className?: string } } | undefined;
-      if (/language-mermaid/.test(child?.props?.className ?? "")) return <>{c}</>;
-      return <pre {...rest}>{c}</pre>;
-    },
+    code: Code,
+    pre: Pre,
     input(props) {
       if (props.type !== "checkbox") return <input {...props} />;
       const idx = taskIndex++;
@@ -190,7 +200,18 @@ export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor
   // Front matter holds the note's properties: show them as a small table, not as raw text.
   const fm = splitFrontMatter(children);
   const entries = Object.entries(fm.props);
+  // Sheets write back through here. Their line numbers count from the body, after the front matter.
+  const offset = fm.raw && children.endsWith(fm.body) ? children.slice(0, children.length - fm.body.length).split("\n").length - 1 : 0;
+  const save = onToggleTask
+    ? (line: number, body: string) => {
+        const next = replaceSheet(children, line + offset, body);
+        if (next === null) return false;
+        onToggleTask(next);
+        return true;
+      }
+    : undefined;
   return (
+    <SheetEdit.Provider value={{ save }}>
     <div className="md">
       {entries.length > 0 && (
         <dl className="md-props">
@@ -210,5 +231,6 @@ export function Markdown({ children, onToggleTask, notebookId, wikiHref: hrefFor
         {fm.raw ? fm.body : children}
       </ReactMarkdown>
     </div>
+    </SheetEdit.Provider>
   );
 }
