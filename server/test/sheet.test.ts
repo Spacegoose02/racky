@@ -64,5 +64,10 @@ describe("sheets", () => {
     expect(hasHeader(parseSheet("1, 2\n3, 4"))).toBe(false);
     expect(parseClipboard("a\tb\n1\t2\n")).toEqual([["a", "b"], ["1", "2"]]);
     expect(parseClipboard("plain")).toBeNull();
+    // A tab-separated line (pasted into the note as text) splits on tabs, so commas and pipes stay in their cell.
+    const row = "Amber Young\t3\tPC244, PC463\tPC244: 07/13/2026 21:38:59 | PC463: 12/01/2026 07:26:32";
+    const g = parseSheet("Name, Count, PCs, Seen\n" + row);
+    expect(g[1]).toEqual(["Amber Young", "3", "PC244, PC463", "PC244: 07/13/2026 21:38:59 | PC463: 12/01/2026 07:26:32"]);
+    expect(parseSheet(formatSheet(g))).toEqual(g);
   });
 });

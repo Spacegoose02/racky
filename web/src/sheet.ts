@@ -23,8 +23,12 @@ const err = (code: string) => new SheetError(code);
 
 // ---------- text <-> grid ----------
 
-/** Split one line into cells. Commas inside (brackets) or "quotes" stay in the cell. */
+/**
+ * Split one line into cells. Commas inside (brackets) or "quotes" stay in the cell.
+ * A line with tabs in it (pasted from a spreadsheet) splits on the tabs only.
+ */
 export function splitRow(line: string): string[] {
+  if (line.includes("\t")) return line.split("\t").map((c) => c.trim());
   const cells: string[] = [];
   let cur = "", depth = 0, quoted = false;
   for (let i = 0; i < line.length; i++) {

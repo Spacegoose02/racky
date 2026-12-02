@@ -107,15 +107,30 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
     return true;
   };
 
-  const onPaste = (e: ClipboardEvent) => {
-    if (!canEdit || !sel || draft !== null) return;
-    const block = parseClipboard(e.clipboardData.getData("text/plain"));
-    const text = e.clipboardData.getData("text/plain");
-    e.preventDefault();
-    if (!block) { commit(setCell(grid, sel, text.trim())); return; }
+  /** Cells copied from Excel or Google Sheets (tabs and lines) fill the grid from the selected cell. */
+  const pasteBlock = (block: Grid) => {
+    if (!sel) return;
     let g = grid;
     block.forEach((row, i) => row.forEach((v, j) => { g = setCell(g, { r: sel.r + i, c: sel.c + j }, v.trim()); }));
     commit(g);
+    setDraft(null);
+    box.current?.focus();
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    if (!canEdit || !sel || draft !== null) return;
+    const text = e.clipboardData.getData("text/plain");
+    const block = parseClipboard(text);
+    e.preventDefault();
+    if (!block) { commit(setCell(grid, sel, text.trim())); return; }
+    pasteBlock(block);
+  };
+  /** Pasting into a cell you're typing in: several cells still spread out; plain text goes in as usual. */
+  const onInputPaste = (e: ClipboardEvent) => {
+    const block = parseClipboard(e.clipboardData.getData("text/plain"));
+    if (!block || !canEdit) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pasteBlock(block);
   };
 
   const addRow = () => { const at = sel ? sel.r + 1 : rows; commit([...grid.slice(0, at), Array(cols).fill(""), ...grid.slice(at)]); };
@@ -138,6 +153,7 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
             onFocus={() => { if (draft === null && sel) setDraft(raw); }}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onEditKey}
+            onPaste={onInputPaste}
             onBlur={() => draft !== null && finish(true)}
           />
           <span className="sheet-tools">
@@ -186,6 +202,7 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
                           value={draft}
                           onChange={(e) => setDraft(e.target.value)}
                           onKeyDown={onEditKey}
+                          onPaste={onInputPaste}
                           onBlur={(e) => { if (!e.relatedTarget?.classList.contains("sheet-formula")) finish(true); }}
                         />
                       ) : (
