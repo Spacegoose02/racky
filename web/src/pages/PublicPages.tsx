@@ -6,6 +6,7 @@ import { Markdown } from "../components/Markdown";
 import { headings } from "../util";
 import { slugify } from "../wikilinks";
 import { useStore } from "../store";
+import { Landing, isLanding } from "../components/Landing";
 
 declare global { interface Window { __RACKY_SITE__?: string } }
 /** On a doc-site domain (docs.example.com) the server says which notebook this is; paths then drop the notebook. */
@@ -70,7 +71,13 @@ export function PublicPage() {
   }, [page]);
 
   if (missing || (!note && book === null)) return <NotFound />;
-  const toc = page ? headings(page.content ?? "") : [];
+  const showLanding = !!page && !!book && page.id === landing?.id && isLanding(page.content);
+  const toc = page && !showLanding ? headings(page.content ?? "") : [];
+  const wikiHref = (t: string) => {
+    const low = t.toLowerCase().replace(/^[^/]+\//, "");
+    const hit = book?.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low));
+    return `${root}/${hit ? hit.slug : slugify(low)}`;
+  };
   const versions = book?.versions ?? [];
   const pickVersion = (v: string) => {
     const here = page?.slug && page.id !== landing?.id ? `/${page.slug}` : "";
@@ -78,7 +85,7 @@ export function PublicPage() {
   };
 
   return (
-    <div className={`docs ${menu ? "menu-open" : ""}`}>
+    <div className={`docs ${menu ? "menu-open" : ""} ${showLanding ? "docs-landing" : ""}`}>
       <header className="docs-top">
         <button className="icon-btn docs-menu" onClick={() => setMenu(!menu)} aria-label="Pages">☰</button>
         <Link to={root || "/"} className="brand">
@@ -97,8 +104,10 @@ export function PublicPage() {
       <aside className="docs-nav">
         {book?.notebook.description && <p className="muted small">{book.notebook.description}</p>}
         <nav>
-          {book && nested(book.notes).map(({ n, depth }) => (
-            <Link key={n.id} to={`${root}/${n.slug}`} style={{ paddingLeft: 12 + depth * 14 }} className={`side-link ${(page?.slug ?? "") === n.slug ? "active" : ""}`}>{n.title}</Link>
+          {/* A top-level page with pages under it is a section: a small heading with its pages below. */}
+          {book && nested(book.notes).map(({ n, depth, section }) => (
+            <Link key={n.id} to={`${root}/${n.slug}`} style={{ paddingLeft: 12 + Math.max(0, depth - 1) * 14 }}
+              className={`side-link ${section ? "docs-section" : ""} ${(page?.slug ?? "") === n.slug || (!note && n.id === landing?.id) ? "active" : ""}`}>{n.title}</Link>
           ))}
         </nav>
       </aside>
@@ -110,13 +119,17 @@ export function PublicPage() {
             {book.version.notes && <div className="muted small">{book.version.notes}</div>}
           </div>
         )}
-        {page ? (
+        {book?.preview && (
+          <div className="docs-old">
+            <b>Preview.</b> This notebook is private, so only people who can open it see this site.
+            Make it public in the notebook's settings to share it.
+          </div>
+        )}
+        {page && showLanding ? (
+          <Landing page={page} notes={book!.notes} root={root} siteTitle={siteTitle} wikiHref={wikiHref} />
+        ) : page ? (
           <article>
-            <Markdown wikiHref={(t) => {
-              const low = t.toLowerCase().replace(/^[^/]+\//, "");
-              const hit = book?.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low));
-              return `${root}/${hit ? hit.slug : slugify(low)}`;
-            }}>{stripTitle(page.content ?? "", page.title)}</Markdown>
+            <Markdown wikiHref={wikiHref}>{stripTitle(page.content ?? "", page.title)}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
         ) : book && book.notes.length === 0 ? (
@@ -218,8 +231,13 @@ function nested(notes: Note[]) {
     const p = n.parentId && ids.has(n.parentId) ? n.parentId : null;
     kids.set(p, [...(kids.get(p) ?? []), n]);
   }
-  const out: { n: Note; depth: number }[] = [];
-  const walk = (p: string | null, depth: number) => { for (const n of kids.get(p) ?? []) { out.push({ n, depth }); if (depth < 20) walk(n.id, depth + 1); } };
+  const out: { n: Note; depth: number; section: boolean }[] = [];
+  const walk = (p: string | null, depth: number) => {
+    for (const n of kids.get(p) ?? []) {
+      out.push({ n, depth, section: depth === 0 && (kids.get(n.id)?.length ?? 0) > 0 });
+      if (depth < 20) walk(n.id, depth + 1);
+    }
+  };
   walk(null, 0);
   return out;
 }

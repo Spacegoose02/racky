@@ -15,6 +15,8 @@ notes to Raccboard cards both ways.
 - **End-to-end encrypted notebooks:** [docs/encryption.md](docs/encryption.md)
 - **Capture (web clipper, email, voice notes, Telegram, Discord, Dendrop):** [docs/capture.md](docs/capture.md)
 - **Ask your notes (AI answers with citations, Claude or a local model):** [docs/ai.md](docs/ai.md)
+- **Docs sites from repos:** paste a GitHub or Forgejo repo link, or watch your account, and each repo gets a notebook
+  that works as a doc site with a landing page, sections and a daily sync. All of them are on the Docs sites page.
 - **Demo notebooks:** Settings > Demo content adds a doc site, a project board and an AI playground
 - **Developers and agents:** [Handoff.md](Handoff.md)
 

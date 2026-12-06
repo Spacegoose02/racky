@@ -308,6 +308,33 @@ Each source copies matching markdown files from one repo into one notebook, ever
 Links between docs point at the synced notes, images come along as attachments, other relative links point at the repo.
 README becomes the pinned first page. Files removed from the repo go to the trash.
 
+With `site: true` (set by `POST /sites`) a source also builds a doc site: a "Welcome" landing page that becomes the
+site's home, made from the repo (name, description, first README picture, latest release, stars, last update, the
+README's opening paragraphs, a Get started link to an install or getting-started page) and refreshed each sync, keeping
+any field changed by hand. Each `docs/` folder becomes a section page (its README/index if it has one) with its pages
+under it; the README is titled "Overview".
+
+## Docs sites
+| GET | `/sites` | notebooks whose site home has `layout: landing`: `{ sites: [{ notebook, title, logo, tagline, image, version, repo, updatedAt, sync }] }` |
+|---|---|---|
+| POST | `/sites` | `{ url, visibility?: "private"\|"public", token? }`: new notebook + site source (daily sync), first sync in the background. 201 `{ notebook, source }`; 409 if you already have that repo |
+| GET | `/watches` | accounts checked for new repos |
+| POST | `/watches` | `{ url: "https://github.com/name", visibility?, token?, includeExisting?: true }`: 201 `{ watch, added: [{ repo, notebook }] }` |
+| POST | `/watches/:id/check` | check now: `{ watch, added }` |
+| DELETE | `/watches/:id` | stop watching; the notebooks stay |
+
+A watch adds each repo once (forks, mirrors and archived repos are skipped; a deleted notebook isn't re-added) and
+checks every 6 hours. New sites from a watch sync one at a time from the background schedule. Failed syncs retry after
+an hour. Without a token, GitHub allows 60 API requests an hour (about 15 repos).
+
+Landing page front matter (on the site's home note): `layout: landing`, `headline` (text in `*stars*` is coloured,
+otherwise the last of two sentences), `tagline`, `image`, `start` (page address or URL), `version`, `repo`, `website`,
+`stats: 62 skins | 6 platforms | Dec 2026 = last update`, `about` (About heading). The note's text is the About section.
+Page cards use each page's `description:` or its first sentence.
+
+Public site endpoints (`/public/:nb`, `/public/:nb/:note`, `/public/:nb/search`) also answer signed-in readers of a
+private notebook, with `preview: true` ("View as site" on the notebook page).
+
 ## Raccboard
 Per user: connect with a Raccboard API token (`rb_...`, made in Raccboard settings).
 | GET | `/raccboard` | `{ connected, url? }` |

@@ -85,6 +85,19 @@ export interface Token { id: string; name: string; prefix: string; scope: "read"
 export interface Source {
   id: string; notebookId: string; kind: "github" | "forgejo"; url: string; repo: string; ref: string | null; paths: string[];
   hasToken: boolean; intervalHours: number; lastSyncAt: string | null; lastStatus: string | null; lastError: string | null; createdAt: string;
+  /** Builds a doc site: landing page and sections. */
+  site?: boolean;
+}
+/** A notebook whose site has a landing page (usually one per repo), for the Docs sites page. */
+export interface DocsSite {
+  notebook: { id: string; slug: string; title: string; visibility: string };
+  title: string; logo: string | null; tagline: string; image: string | null; version: string | null; repo: string | null;
+  updatedAt: string; sync: { at: string | null; status: string | null; error: string | null } | null;
+}
+/** A GitHub or Forgejo account Racky checks for new repos. */
+export interface Watch {
+  id: string; kind: "github" | "forgejo"; url: string; account: string; visibility: "private" | "public"; hasToken: boolean;
+  repos: number; intervalHours: number; lastCheckAt: string | null; lastStatus: string | null; lastError: string | null; createdAt: string;
 }
 export interface SyncResult { ref: string; docs: number; created: number; updated: number; unchanged: number; removed: number; files: number }
 export interface ImportResult { created: number; updated: number; attachments: number; notes: number }
@@ -280,6 +293,14 @@ const net = {
   createSource: (b: { url: string; notebookId: string; ref?: string; paths?: string[]; token?: string; intervalHours?: number }) =>
     request<Source>("POST", "/sources", b),
   deleteSource: (id: string) => request<void>("DELETE", `/sources/${id}`),
+  docsSites: () => request<{ sites: DocsSite[] }>("GET", "/sites").then((r) => r.sites),
+  addDocsSite: (b: { url: string; visibility?: "private" | "public"; token?: string }) =>
+    request<{ notebook: Notebook; source: Source }>("POST", "/sites", b),
+  watches: () => request<{ watches: Watch[] }>("GET", "/watches").then((r) => r.watches),
+  addWatch: (b: { url: string; visibility?: "private" | "public"; token?: string; includeExisting?: boolean }) =>
+    request<{ watch: Watch; added: { repo: string; notebook: string }[] }>("POST", "/watches", b),
+  checkWatch: (id: string) => request<{ watch: Watch; added: { repo: string; notebook: string }[] }>("POST", `/watches/${id}/check`),
+  deleteWatch: (id: string) => request<void>("DELETE", `/watches/${id}`),
   syncSource: (id: string) => request<SyncResult & { source: Source }>("POST", `/sources/${id}/sync`),
 
   raccboard: () => request<{ connected: boolean; url?: string; since?: string }>("GET", "/raccboard"),
@@ -519,7 +540,11 @@ export interface Site {
   footer: string | null;
 }
 export interface SiteVersion { id?: string; label: string; notes?: string; createdAt: string; pages?: number }
-export interface PublicSite { notebook: Notebook; notes: Note[]; site: Site; versions: SiteVersion[]; version?: SiteVersion }
+export interface PublicSite {
+  notebook: Notebook; notes: (Note & { description?: string })[]; site: Site; versions: SiteVersion[]; version?: SiteVersion;
+  /** A private notebook seen by someone signed in ("View as site"). */
+  preview?: boolean;
+}
 
 export interface DbView {
   id: string; name: string; layout: "table" | "board" | "calendar"; position: number; updatedAt: string;

@@ -373,7 +373,7 @@ export async function seedDemo(ctx: Ctx, actor: Actor, opts: { publicSite?: bool
   for (const r of repos) {
     if (exists(ctx, r.slug)) { skipped.push(r.slug); continue; }
     const nb = createNotebook(ctx, actor, { title: r.title, slug: r.slug, visibility: "private", description: `Demo: README and docs from ${r.url}, synced daily.` });
-    const src = createSource(ctx, actor, { url: r.url, notebookId: nb.id, intervalHours: 24 });
+    const src = createSource(ctx, actor, { url: r.url, notebookId: nb.id, intervalHours: 24, site: true });
     syncing.push(syncSource(ctx, actor, src.id).catch((e) => console.warn(`[racky] demo: syncing ${r.url} failed:`, e instanceof Error ? e.message : e)));
     made.push({ title: nb.title, slug: nb.slug, id: nb.id });
   }

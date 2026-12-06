@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, timeAgo, type Source, canWrite } from "../api";
+import { api, timeAgo, type Source, type Watch, canWrite } from "../api";
+import { Link } from "react-router-dom";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
@@ -7,9 +8,111 @@ import { Icon } from "./Icon";
 export function Integrations() {
   return (
     <>
+      <DocsSites />
       <RepoSources />
       <RaccboardConnect />
     </>
+  );
+}
+
+/** Paste a repo link: Racky makes a notebook for it that works as a doc site. */
+export function AddRepoSite({ compact, onAdded }: { compact?: boolean; onAdded?: () => void }) {
+  const { toast, refresh } = useStore();
+  const [url, setUrl] = useState("");
+  const [pub, setPub] = useState(false);
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    if (!url.trim()) return;
+    setBusy(true);
+    try {
+      const r = await api.addDocsSite({ url: url.trim(), visibility: pub ? "public" : "private", ...(token.trim() ? { token: token.trim() } : {}) });
+      toast(`Added ${r.notebook.title}. Its pages are syncing now.`);
+      setUrl(""); setToken("");
+      refresh();
+      onAdded?.();
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className={`add-site ${compact ? "compact" : ""}`}>
+      <input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void add()} aria-label="Repo address" />
+      {!compact && <input type="password" placeholder="Token (only for a private repo)" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" aria-label="Token" />}
+      <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> Public</label>
+      <button className="btn primary" disabled={busy || !url.trim()} onClick={() => void add()}>{busy ? "Adding…" : "Add repo"}</button>
+    </div>
+  );
+}
+
+/** Settings: repos as doc sites, and accounts watched for new repos. */
+function DocsSites() {
+  const { toast, refresh } = useStore();
+  const [watches, setWatches] = useState<Watch[]>([]);
+  const [url, setUrl] = useState("");
+  const [token, setToken] = useState("");
+  const [pub, setPub] = useState(false);
+  const [existing, setExisting] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => { api.watches().then(setWatches).catch(() => {}); }, []);
+
+  const report = (added: { repo: string }[]) =>
+    toast(added.length ? `Added ${added.length} repo${added.length === 1 ? "" : "s"}: ${added.slice(0, 4).map((a) => a.repo.split("/")[1]).join(", ")}${added.length > 4 ? "…" : ""}. They sync one by one over the next while.` : "No new repos.");
+  const watch = async () => {
+    if (!url.trim()) return;
+    setBusy("new");
+    try {
+      const r = await api.addWatch({ url: url.trim(), visibility: pub ? "public" : "private", includeExisting: existing, ...(token.trim() ? { token: token.trim() } : {}) });
+      setWatches((w) => [...w, r.watch]);
+      setUrl(""); setToken("");
+      report(r.added);
+      refresh();
+    } catch (e) { toast((e as Error).message); } finally { setBusy(null); }
+  };
+  const check = async (id: string) => {
+    setBusy(id);
+    try {
+      const r = await api.checkWatch(id);
+      setWatches((w) => w.map((x) => (x.id === id ? r.watch : x)));
+      report(r.added);
+      refresh();
+    } catch (e) { toast((e as Error).message); } finally { setBusy(null); }
+  };
+
+  return (
+    <section className="card pad" id="docs-sites">
+      <h2><Icon name="globe" /> Docs sites from repos</h2>
+      <p className="muted">
+        Each repo gets its own notebook that works as a doc site: a landing page made from the README, the docs folder
+        as pages and sections, and a daily sync. Sites start private. See them all on <Link to="/sites">Docs sites</Link>.
+      </p>
+      <h3>Add one repo</h3>
+      <AddRepoSite />
+      <h3>Watch an account</h3>
+      <p className="muted small">
+        Racky checks the account every few hours and adds a site for each new repo. Forks, mirrors and archived repos are
+        skipped, and a repo whose notebook you delete isn't added again. GitHub allows 60 requests an hour without a token,
+        which is about 15 repos an hour; add a token (no scopes needed) to go faster.
+      </p>
+      <ul className="source-list">
+        {watches.map((w) => (
+          <li key={w.id}>
+            <div className="grow">
+              <div><a href={w.url} target="_blank" rel="noreferrer">{w.url.replace(/^https?:\/\//, "")}</a> <span className="muted small">· new sites start {w.visibility}{w.hasToken ? " · token" : ""}</span></div>
+              <div className="muted small">{w.repos} repos seen · {w.lastCheckAt ? `checked ${timeAgo(w.lastCheckAt)}` : "not checked yet"}{w.lastStatus && w.lastStatus !== "error" ? ` · ${w.lastStatus}` : ""}</div>
+              {w.lastStatus === "error" && w.lastError && <div className="small error">{w.lastError}</div>}
+            </div>
+            <button className="btn small" disabled={!!busy} onClick={() => void check(w.id)}><Icon name="refresh" size={14} /> {busy === w.id ? "Checking…" : "Check now"}</button>
+            <button className="icon-btn" title="Stop watching (keeps the notebooks)" onClick={async () => { if (confirm(`Stop watching ${w.account}? The notebooks stay.`)) { await api.deleteWatch(w.id); setWatches(watches.filter((x) => x.id !== w.id)); } }}><Icon name="x" size={14} /></button>
+          </li>
+        ))}
+      </ul>
+      <div className="add-site">
+        <input placeholder="https://github.com/Spacegoose02" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Account address" />
+        <input type="password" placeholder="Token (optional)" value={token} onChange={(e) => setToken(e.target.value)} autoComplete="off" aria-label="Token" />
+        <label className="check"><input type="checkbox" checked={existing} onChange={(e) => setExisting(e.target.checked)} /> Include repos already there</label>
+        <label className="check"><input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} /> Public</label>
+        <button className="btn primary" disabled={!!busy || !url.trim()} onClick={() => void watch()}>{busy === "new" ? "Adding…" : "Watch"}</button>
+      </div>
+    </section>
   );
 }
 
@@ -60,7 +163,7 @@ function RepoSources() {
   const nbName = (id: string) => notebooks.find((n) => n.id === id)?.title ?? "?";
   return (
     <section className="card pad" id="integrations">
-      <h2><Icon name="book" /> Docs from GitHub and Forgejo</h2>
+      <h2><Icon name="book" /> Repo docs into a notebook</h2>
       <p className="muted">Racky copies a repo's README and docs into a notebook and keeps them up to date (every 6 hours, or press Sync).
         Links between docs keep working, images come along, and the notebook can be public as a setup guide.</p>
       <ul className="source-list">

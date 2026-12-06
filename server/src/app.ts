@@ -17,6 +17,7 @@ import { listBackups, restoreBackup, runBackup } from "./backup.js";
 import { VERSION } from "./version.js";
 import { handleMcp } from "./mcp.js";
 import * as SRC from "./services/sources.js";
+import * as RS from "./services/repoSites.js";
 import * as RB from "./services/raccboard.js";
 import { exportNotebook, importIntoNotebook } from "./services/transfer.js";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -152,13 +153,13 @@ export function createApp(ctx: Ctx) {
   });
 
   // ---- Public pages (no sign-in) ----
-  app.get("/api/public/:nb", (c) => c.json(publicNotebook(ctx, c.req.param("nb"))));
-  app.get("/api/public/:nb/search", (c) => c.json(SITE.siteSearch(ctx, c.req.param("nb"), c.req.query("q") ?? "", c.req.query("v") || undefined)));
+  app.get("/api/public/:nb", (c) => c.json(publicNotebook(ctx, c.req.param("nb"), c.get("actor"))));
+  app.get("/api/public/:nb/search", (c) => c.json(SITE.siteSearch(ctx, c.req.param("nb"), c.req.query("q") ?? "", c.req.query("v") || undefined, c.get("actor"))));
   app.get("/api/public/:nb/v/:label", (c) => c.json(SITE.publicVersion(ctx, c.req.param("nb"), c.req.param("label"))));
   app.get("/api/public/:nb/v/:label/:note", (c) =>
     c.json(SITE.publicVersionNote(ctx, c.req.param("nb"), c.req.param("label"), c.req.param("note"))),
   );
-  app.get("/api/public/:nb/:note", (c) => c.json(publicNoteBySlug(ctx, c.req.param("nb"), c.req.param("note"))));
+  app.get("/api/public/:nb/:note", (c) => c.json(publicNoteBySlug(ctx, c.req.param("nb"), c.req.param("note"), c.get("actor"))));
 
   // ---- Share links (no sign-in): /s/<token> ----
   app.get("/api/s/:token", (c) => c.json(SL.openLink(ctx, c.req.param("token"))));
@@ -373,6 +374,20 @@ export function createApp(ctx: Ctx) {
     return c.body(null, 204);
   });
   api.post("/sources/:id/sync", async (c) => c.json(await SRC.syncSource(ctx, actor(c), c.req.param("id"))));
+
+  // Repos as doc sites: one notebook per repo with a landing page, and watched accounts for new repos.
+  api.get("/sites", (c) => c.json({ sites: RS.listDocsSites(ctx, actor(c)) }));
+  api.post("/sites", async (c) => {
+    const { notebook, source } = RS.createDocsSite(ctx, actor(c), await json(c.req.raw, RS.DocsSiteInput));
+    return c.json({ notebook, source }, 201);
+  });
+  api.get("/watches", (c) => c.json({ watches: RS.listWatches(ctx, actor(c)) }));
+  api.post("/watches", async (c) => c.json(await RS.createWatch(ctx, actor(c), await json(c.req.raw, RS.WatchInput)), 201));
+  api.post("/watches/:id/check", async (c) => c.json(await RS.checkWatch(ctx, actor(c), c.req.param("id"))));
+  api.delete("/watches/:id", (c) => {
+    RS.deleteWatch(ctx, actor(c), c.req.param("id"));
+    return c.body(null, 204);
+  });
 
   // Raccboard (kanban) integration
   const origin = (c: Context<Env>) => new URL(c.req.url).origin;

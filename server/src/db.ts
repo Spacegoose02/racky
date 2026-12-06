@@ -426,6 +426,27 @@ const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  // 19: repo sources can build a doc site (landing page, sections), and accounts can be watched for new repos.
+  `
+  ALTER TABLE sources ADD COLUMN site INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE source_watches (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,              -- github | forgejo
+    base_url TEXT NOT NULL,
+    account TEXT NOT NULL,           -- user or organization name
+    token TEXT,
+    visibility TEXT NOT NULL DEFAULT 'private',
+    seen TEXT NOT NULL DEFAULT '[]', -- JSON: repos already handled (owner/name), so deleted ones stay gone
+    interval_hours REAL NOT NULL DEFAULT 6,
+    last_check_at TEXT,
+    last_status TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX source_watches_owner ON source_watches(owner_id);
+  UPDATE notebooks SET slug = 'sites-notebook' WHERE slug = 'sites' AND NOT EXISTS (SELECT 1 FROM notebooks WHERE slug = 'sites-notebook');
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

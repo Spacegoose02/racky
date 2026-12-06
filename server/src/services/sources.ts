@@ -4,6 +4,7 @@ import { HttpError, badRequest, forbidden, newId, notFound, now, slugify } from 
 import { requireNotebook } from "./notebooks.js";
 import { createNote, deleteNote, updateNote } from "./notes.js";
 import { saveAttachment } from "./attachments.js";
+import { buildSite } from "./repoSites.js";
 import { firstHeading, globToRegExp, isMarkdownFile, mimeFor, prettyName, resolveRelative, rewriteLinks } from "./markdown.js";
 
 /**
@@ -28,6 +29,8 @@ interface SourceRow {
   last_status: string | null;
   last_error: string | null;
   created_at: string;
+  /** 1 = this source builds a doc site: a landing page from the repo, and docs/ folders as sections. */
+  site: number;
 }
 
 export const SourceInput = z.object({
@@ -38,6 +41,7 @@ export const SourceInput = z.object({
   paths: z.array(z.string().min(1).max(200)).max(50).optional(),
   token: z.string().max(500).optional().nullable(),
   intervalHours: z.number().min(0).max(24 * 30).optional(),
+  site: z.boolean().optional(),
 });
 export const SourceUpdate = SourceInput.partial();
 
@@ -67,6 +71,7 @@ const view = (s: SourceRow) => ({
   lastStatus: s.last_status,
   lastError: s.last_error,
   createdAt: s.created_at,
+  site: !!s.site,
 });
 
 function raw(ctx: Ctx, id: string) {
@@ -90,10 +95,10 @@ export function createSource(ctx: Ctx, actor: Actor, input: z.infer<typeof Sourc
   const id = newId();
   ctx.db
     .prepare(
-      `INSERT INTO sources (id, owner_id, notebook_id, kind, base_url, repo, ref, paths, token, interval_hours, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO sources (id, owner_id, notebook_id, kind, base_url, repo, ref, paths, token, interval_hours, created_at, site)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
-    .run(id, actor.user.id, nb.id, kind, baseUrl, repo, input.ref || null, JSON.stringify(input.paths?.length ? input.paths : DEFAULT_PATHS), input.token || null, input.intervalHours ?? 6, now());
+    .run(id, actor.user.id, nb.id, kind, baseUrl, repo, input.ref || null, JSON.stringify(input.paths?.length ? input.paths : DEFAULT_PATHS), input.token || null, input.intervalHours ?? 6, now(), input.site ? 1 : 0);
   return view(raw(ctx, id)!);
 }
 
@@ -103,7 +108,7 @@ export function updateSource(ctx: Ctx, actor: Actor, id: string, patch: z.infer<
   const parsed = patch.url ? parseRepoUrl(patch.url) : { kind: s.kind, baseUrl: s.base_url, repo: s.repo };
   const nbId = patch.notebookId ? requireNotebook(ctx, actor, patch.notebookId, "write").nb.id : s.notebook_id;
   ctx.db
-    .prepare("UPDATE sources SET notebook_id=?, kind=?, base_url=?, repo=?, ref=?, paths=?, token=?, interval_hours=? WHERE id=?")
+    .prepare("UPDATE sources SET notebook_id=?, kind=?, base_url=?, repo=?, ref=?, paths=?, token=?, interval_hours=?, site=? WHERE id=?")
     .run(
       nbId,
       parsed.kind,
@@ -113,6 +118,7 @@ export function updateSource(ctx: Ctx, actor: Actor, id: string, patch: z.infer<
       patch.paths ? JSON.stringify(patch.paths.length ? patch.paths : DEFAULT_PATHS) : s.paths,
       patch.token !== undefined ? patch.token || null : s.token,
       patch.intervalHours ?? s.interval_hours,
+      patch.site !== undefined ? (patch.site ? 1 : 0) : s.site,
       s.id,
     );
   return view(raw(ctx, s.id)!);
@@ -128,8 +134,12 @@ export function deleteSource(ctx: Ctx, actor: Actor, id: string) {
 // ---------------- provider access ----------------
 
 interface TreeEntry { path: string; sha: string; type: string }
+export interface RepoInfo {
+  defaultBranch: string; description: string; stars: number; webUrl: string; homepage: string;
+  updatedAt: string; releases: number | null; latestTag: string | null;
+}
 
-function client(ctx: Ctx, s: SourceRow) {
+export function client(ctx: Ctx, s: Pick<SourceRow, "repo" | "kind" | "base_url" | "token">) {
   const f = ctx.fetch ?? fetch;
   const [owner, name] = s.repo.split("/") as [string, string];
   const apiBase = s.kind === "github" ? "https://api.github.com" : `${s.base_url}/api/v1`;
@@ -150,6 +160,31 @@ function client(ctx: Ctx, s: SourceRow) {
     async defaultBranch(): Promise<string> {
       const r = await get(`${apiBase}/repos/${owner}/${name}`);
       return ((await r.json()) as { default_branch: string }).default_branch;
+    },
+    /** What the repo says about itself, for its doc site's landing page. */
+    async info(): Promise<RepoInfo> {
+      const r = (await (await get(`${apiBase}/repos/${owner}/${name}`)).json()) as Record<string, unknown>;
+      const info: RepoInfo = {
+        defaultBranch: String(r.default_branch ?? "main"),
+        description: typeof r.description === "string" ? r.description.trim() : "",
+        stars: Number(r.stargazers_count ?? r.stars_count ?? 0),
+        webUrl: String(r.html_url ?? `${s.base_url}/${s.repo}`),
+        homepage: typeof (r.homepage ?? r.website) === "string" ? String(r.homepage ?? r.website).trim() : "",
+        updatedAt: String(r.pushed_at ?? r.updated_at ?? ""),
+        releases: typeof r.release_counter === "number" ? r.release_counter : null,
+        latestTag: null,
+      };
+      // Releases are extra: a repo without any (or an older server) still syncs.
+      try {
+        const latest = await f(`${apiBase}/repos/${owner}/${name}/releases/latest`, { headers });
+        if (latest.ok) info.latestTag = ((await latest.json()) as { tag_name?: string }).tag_name ?? null;
+        if (!latest.ok) info.releases ??= 0;
+        else if (info.releases === null) {
+          const list = await f(`${apiBase}/repos/${owner}/${name}/releases?per_page=100&limit=50`, { headers });
+          if (list.ok) info.releases = ((await list.json()) as unknown[]).length;
+        }
+      } catch { /* leave them out */ }
+      return info;
     },
     async tree(ref: string): Promise<TreeEntry[]> {
       const url = s.kind === "github"
@@ -199,7 +234,8 @@ export async function syncSource(ctx: Ctx, actor: Actor, id: string) {
 async function doSync(ctx: Ctx, actor: Actor, s: SourceRow) {
   const { nb } = requireNotebook(ctx, actor, s.notebook_id, "write");
   const c = client(ctx, s);
-  const ref = s.ref || (await c.defaultBranch());
+  const info = s.site ? await c.info() : null;
+  const ref = s.ref || info?.defaultBranch || (await c.defaultBranch());
   const tree = await c.tree(ref);
   const blobs = new Map(tree.map((e) => [e.path, e]));
   const globs = (JSON.parse(s.paths) as string[]).map(globToRegExp);
@@ -244,8 +280,9 @@ async function doSync(ctx: Ctx, actor: Actor, s: SourceRow) {
       if (blobs.has(file) && (isImage || DOWNLOADS.test(file))) return (await assetFor(file, existing?.id ?? null)) ?? null;
       return blobs.has(file) || isMarkdownFile(file) ? c.webUrl(ref, file) + hash : null;
     });
-    const title = firstHeading(content) ?? prettyName(doc.path);
     const isReadme = /^readme\.(md|markdown)$/i.test(doc.path);
+    // On a doc site the landing page carries the repo's name, so the README is the "Overview".
+    const title = isReadme && s.site ? "Overview" : firstHeading(content) ?? prettyName(doc.path);
 
     let noteId: string;
     if (existing && !existing.deleted_at) {
@@ -260,7 +297,7 @@ async function doSync(ctx: Ctx, actor: Actor, s: SourceRow) {
         noteId = clash.id;
         updated++;
       } else {
-        noteId = createNote(ctx, actor, { notebookId: nb.id, content, title, slug, kind: "guide", pinned: isReadme }, "import").id;
+        noteId = createNote(ctx, actor, { notebookId: nb.id, content, title, slug, kind: "guide", pinned: isReadme && !s.site }, "import").id;
         created++;
       }
     }
@@ -271,8 +308,10 @@ async function doSync(ctx: Ctx, actor: Actor, s: SourceRow) {
 
   // Docs deleted upstream (or no longer matched) go to the trash.
   const current = new Set(docs.map((d) => d.path));
+  // A doc site also keeps its own pages: the landing page and one page per docs/ folder.
+  const own = s.site ? await buildSite(ctx, actor, s, nb, docs.map((d) => d.path), info!, known, upsertFile) : new Set<string>();
   for (const [p, row] of known) {
-    if (!row.note_id || current.has(p)) continue;
+    if (!row.note_id || current.has(p) || own.has(p)) continue;
     try { deleteNote(ctx, actor, row.note_id); removed++; } catch { /* already gone */ }
     ctx.db.prepare("DELETE FROM source_files WHERE source_id = ? AND path = ?").run(s.id, p);
   }
@@ -286,7 +325,9 @@ export function scheduleSourceSync(ctx: Ctx, getActor: (userId: string) => Actor
     const due = ctx.db
       .prepare(
         `SELECT * FROM sources WHERE interval_hours > 0 AND (last_sync_at IS NULL OR
-           julianday('now') - julianday(last_sync_at) >= interval_hours / 24.0)`,
+           julianday('now') - julianday(last_sync_at) >= interval_hours / 24.0 OR
+           (last_status = 'error' AND julianday('now') - julianday(last_sync_at) >= 1 / 24.0))
+         ORDER BY last_sync_at IS NOT NULL, last_sync_at`,
       )
       .all() as SourceRow[];
     for (const s of due) {

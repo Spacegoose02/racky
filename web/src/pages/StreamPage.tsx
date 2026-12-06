@@ -95,6 +95,11 @@ export function StreamPage({ trash }: { trash?: boolean }) {
         {nb?.visibility === "public" && (
           <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer"><Icon name="globe" size={13} /> Public page</a>
         )}
+        {nb && nb.visibility !== "public" && !nb.encryption && (
+          <a className="chip small" href={`/${nb.slug}`} target="_blank" rel="noreferrer" title="See this notebook as a doc site. Only people who can open the notebook can see it until you make it public.">
+            <Icon name="book" size={13} /> View as site
+          </a>
+        )}
       </div>
       {nb?.description && <p className="muted">{nb.description}</p>}
       {locked && nb && <UnlockCard notebook={nb} />}

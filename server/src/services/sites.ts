@@ -1,9 +1,9 @@
 import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { HttpError, badRequest, newId, notFound, now } from "../util.js";
-import { requireNotebook, type NotebookRow } from "./notebooks.js";
+import { requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import type { NoteRow } from "./notes.js";
-import { isPublic } from "./publicPages.js";
+import { describe, isPublic } from "./publicPages.js";
 
 /**
  * Doc sites: a public notebook can look like a documentation site with its own title, logo, theme,
@@ -168,9 +168,10 @@ export function deleteVersion(ctx: Ctx, actor: Actor, nbRef: string, label: stri
 
 // ---- Anonymous reads ----
 
-function publicNb(ctx: Ctx, slug: string) {
+function publicNb(ctx: Ctx, slug: string, actor?: Actor | null) {
   const nb = ctx.db.prepare("SELECT * FROM notebooks WHERE slug = ? AND deleted_at IS NULL").get(slug) as NotebookRow | undefined;
-  if (!nb || nb.visibility !== "public") throw notFound("page");
+  // Signed-in readers can preview a private notebook's site.
+  if (!nb || (nb.visibility !== "public" && !(actor && roleFor(ctx, actor, nb)))) throw notFound("page");
   return nb;
 }
 
@@ -193,6 +194,7 @@ const pageView = (p: PageRow, withContent: boolean) => ({
   slug: p.slug,
   title: p.title,
   ...(withContent ? { content: p.content } : { excerpt: p.content.slice(0, 280) }),
+  description: describe(p.content, p.title),
   tags: [] as string[],
   pinned: !!p.pinned,
   kind: "note",
@@ -230,8 +232,9 @@ export function publicVersionNote(ctx: Ctx, nbSlug: string, label: string, noteS
 }
 
 /** Search a public site (live pages, or one version). Plain word match, so it works without the FTS index. */
-export function siteSearch(ctx: Ctx, nbSlug: string, q: string, label?: string) {
-  const nb = publicNb(ctx, nbSlug);
+export function siteSearch(ctx: Ctx, nbSlug: string, q: string, label?: string, actor?: Actor | null) {
+  const nb = publicNb(ctx, nbSlug, actor);
+  const preview = nb.visibility !== "public";
   const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   if (!words.length) return { results: [] };
   let rows: { slug: string; title: string; content: string }[];
@@ -240,7 +243,7 @@ export function siteSearch(ctx: Ctx, nbSlug: string, q: string, label?: string) 
     rows = ctx.db.prepare("SELECT slug, title, content FROM site_version_pages WHERE version_id = ?").all(v.id) as typeof rows;
   } else {
     rows = (ctx.db.prepare("SELECT * FROM notes WHERE notebook_id = ? AND deleted_at IS NULL").all(nb.id) as NoteRow[]).filter((n) =>
-      isPublic(nb, n),
+      preview || isPublic(nb, n),
     );
   }
   const scored = rows

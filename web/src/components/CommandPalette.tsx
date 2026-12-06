@@ -65,6 +65,7 @@ function Palette({ onClose }: { onClose: () => void }) {
       { id: "pinned", label: "Pinned notes", icon: "pin", run: go("/?pinned=true") },
       { id: "shared", label: "Shared with me", icon: "users", run: go("/?shared=1") },
       { id: "search", label: "Search", icon: "search", keywords: "find", run: go("/search") },
+      { id: "sites", label: "Docs sites", icon: "globe", keywords: "repos documentation github forgejo site landing", run: go("/sites") },
       { id: "ask", label: "Ask your notes", icon: "spark", keywords: "ai question answer claude chat", run: go("/ask") },
       { id: "trash", label: "Trash", icon: "trash", keywords: "deleted", run: go("/trash") },
       { id: "settings", label: "Settings", icon: "gear", keywords: "account tokens users preferences", run: go("/settings") },

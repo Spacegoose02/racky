@@ -5,6 +5,7 @@ import { openDb } from "./db.js";
 import { createApp, VERSION } from "./app.js";
 import { scheduleBackups } from "./backup.js";
 import { scheduleSourceSync } from "./services/sources.js";
+import { scheduleWatches } from "./services/repoSites.js";
 import { startBots, stopAllBots } from "./services/bots.js";
 import { getUser } from "./services/users.js";
 import { anyPasswords } from "./services/accounts.js";
@@ -24,10 +25,12 @@ if (!config.trustProxyHeaders && !config.devUser && !anyPasswords(ctx))
 
 scheduleBackups(ctx);
 startBots(ctx);
-scheduleSourceSync(ctx, (userId) => {
+const ownerActor = (userId: string) => {
   const user = getUser(ctx, userId);
-  return user ? { user, scope: "write", via: "token" } : null;
-});
+  return user ? { user, scope: "write" as const, via: "token" as const } : null;
+};
+scheduleSourceSync(ctx, ownerActor);
+scheduleWatches(ctx, ownerActor);
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`[racky] v${VERSION} listening on :${info.port}, data in ${config.dataDir}`);
 });
