@@ -293,6 +293,12 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    `server/test/sheet.test.ts` import the web module directly. Not yet: sheets inside quotes/callouts are read-only,
    no cell formatting, no sorting.
 
+12. **Calmer stream** (done, v0.22.0): in All notes (and tag/shared views), pages (not memos) longer than 400 chars
+   show as title + two-line plain summary (`plainSummary` in util.ts) until "Show more"; runs of 4+ pages from one
+   notebook changed within an hour fold into one `BurstCard` ("8 pages added in Wavelength", `groupBursts` in
+   `web/src/stream.ts`); a single notebook's view never folds. Previews cut with `cutMarkdown` so a `[[link]]`, link or
+   code block is never left half open.
+
 ## Demo content
 
 `server/src/demo.ts` (`seedDemo`) builds the demo notebooks: `homelab-apps` (public doc site about the owner's apps,

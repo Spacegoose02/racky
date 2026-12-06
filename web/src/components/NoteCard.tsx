@@ -5,9 +5,11 @@ import { useStore } from "../store";
 import { Markdown } from "./Markdown";
 import { isCipher } from "../crypto";
 import { Icon } from "./Icon";
-import { snippetParts } from "../util";
+import { cutMarkdown, plainSummary, snippetParts } from "../util";
 
 const COLLAPSE_AT = 900;
+/** Pages (not memos) longer than this show as a title and a short summary until opened up. */
+const COMPACT_AT = 400;
 
 export function VisibilityIcon({ note, nbVisibility }: { note: Pick<Note, "visibility">; nbVisibility?: string }) {
   const v = note.visibility === "inherit" ? nbVisibility : note.visibility;
@@ -32,7 +34,10 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
   const excerpt = full ?? note.excerpt ?? "";
   const truncated = full === null && (note.excerpt?.length ?? 0) >= 280;
   const long = excerpt.length > COLLAPSE_AT;
-  const body = expanded || !long ? excerpt : excerpt.slice(0, COLLAPSE_AT);
+  // Long pages (docs, imports, AI write-ups) show compact so they don't fill the stream; memos stay whole.
+  const pageLike = note.kind !== "memo" && !note.snippet && excerpt.length > COMPACT_AT && !isCipher(excerpt);
+  const compact = pageLike && !expanded;
+  const body = expanded || !long ? (truncated ? cutMarkdown(excerpt, excerpt.length, true) : excerpt) : cutMarkdown(excerpt, COLLAPSE_AT);
 
   const loadFull = async () => {
     if (full !== null) return full;
@@ -88,7 +93,12 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
           </div>
         )}
       </header>
-      {note.snippet ? (
+      {compact ? (
+        <div className="note-compact">
+          <h3 className="note-title"><Link to={`/n/${note.id}`}>{note.title}</Link></h3>
+          <p className="muted">{plainSummary(excerpt, note.title)}</p>
+        </div>
+      ) : note.snippet ? (
         <div className="md">
           <h3 className="note-title"><Link to={`/n/${note.id}`}>{note.title}</Link></h3>
           <p>{snippetParts(note.snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
@@ -108,7 +118,7 @@ export function NoteCard({ note: initial, onChange, trash }: { note: Note; onCha
           >{body}</Markdown>
         </div>
       )}
-      {(long || truncated) && !note.snippet && (
+      {(long || truncated || pageLike) && !note.snippet && (
         <button className="link-btn small" onClick={async () => { if (truncated) await loadFull(); setExpanded(!expanded || truncated); }}>
           {expanded && !truncated ? "Show less" : "Show more"}
         </button>

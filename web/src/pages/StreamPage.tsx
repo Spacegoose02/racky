@@ -7,6 +7,7 @@ import { hasKey, isCipher } from "../crypto";
 import { useStore } from "../store";
 import { Composer } from "../components/Composer";
 import { NoteCard } from "../components/NoteCard";
+import { BurstCard, groupBursts } from "../components/BurstCard";
 import { NotebookDialog } from "../components/NotebookDialog";
 import { Icon } from "../components/Icon";
 import { PageTree } from "../components/PageTree";
@@ -114,7 +115,11 @@ export function StreamPage({ trash }: { trash?: boolean }) {
       {groups.map((g) => (
         <section key={g.label}>
           <h2 className="day">{g.label}</h2>
-          {g.items.map((n) => <NoteCard key={`${n.id}:${isCipher(n.content) ? "locked" : "open"}`} note={n} trash={trash} onChange={onChange(n.id)} />)}
+          {/* Outside a single notebook, a batch of pages from one notebook folds into one card. */}
+          {(trash || nb ? g.items.map((n) => ({ note: n })) : groupBursts(g.items)).map((it) =>
+            "burst" in it
+              ? <BurstCard key={`burst:${it.burst[0]!.id}`} notes={it.burst} onChange={onChange} />
+              : <NoteCard key={`${it.note.id}:${isCipher(it.note.content) ? "locked" : "open"}`} note={it.note} trash={trash} onChange={onChange(it.note.id)} />)}
         </section>
       ))}
       {!loading && notes.length === 0 && (
