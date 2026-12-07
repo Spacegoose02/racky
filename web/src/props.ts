@@ -72,3 +72,13 @@ export function matchesFilter(row: { title: string; props: Record<string, PropVa
   }
   return true;
 }
+
+/**
+ * Public doc pages show the note title as the page heading. Add it when the note doesn't start with one, but after
+ * any front matter: put in front, the front matter would no longer be at the top and would render as plain text.
+ */
+export function withTitleHeading(md: string, title: string): string {
+  const fm = splitFrontMatter(md);
+  if (/^\s*#\s+.+/.test(fm.body)) return md;
+  return `${fm.raw ?? ""}# ${title}\n\n${fm.body}`;
+}

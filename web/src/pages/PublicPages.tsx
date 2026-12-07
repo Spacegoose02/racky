@@ -4,6 +4,7 @@ import { api, timeAgo, type Note, type PublicSite, type Site } from "../api";
 import { applyTheme } from "../theme";
 import { Markdown } from "../components/Markdown";
 import { headings } from "../util";
+import { withTitleHeading } from "../props";
 import { slugify } from "../wikilinks";
 import { useStore } from "../store";
 import { Landing, isLanding } from "../components/Landing";
@@ -129,7 +130,7 @@ export function PublicPage() {
           <Landing page={page} notes={book!.notes} root={root} siteTitle={siteTitle} wikiHref={wikiHref} />
         ) : page ? (
           <article>
-            <Markdown wikiHref={wikiHref}>{stripTitle(page.content ?? "", page.title)}</Markdown>
+            <Markdown wikiHref={wikiHref}>{withTitleHeading(page.content ?? "", page.title)}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
         ) : book && book.notes.length === 0 ? (
@@ -205,10 +206,6 @@ function SiteSearch({ nb, version, root }: { nb: string; version?: string; root:
 }
 
 /** Guides usually start with "# Title"; show it once, as the page heading. */
-function stripTitle(md: string, title: string) {
-  const first = md.match(/^\s*#\s+(.+)\n?/);
-  return first ? md : `# ${title}\n\n${md}`;
-}
 
 function NotFound() {
   return (
