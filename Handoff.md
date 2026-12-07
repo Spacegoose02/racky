@@ -212,6 +212,10 @@ Done (step 2, backend core):
 Not verified yet: the install script's download step against the real git.sgiu.net (the sandbox
 can't reach it; it was tested against a local copy of a Forgejo-style archive), and the CI image job.
 
+Fixed 2026-12-07: public doc pages printed a note's front matter as plain text when the note had no `# heading`
+(the page title was added in front of the front matter). `withTitleHeading` in `web/src/props.ts` now adds it after
+the front matter; tests in `server/test/publicpage.test.ts`. Found while publishing Trailmark guides to Racky.
+
 Known rough edges in the web app:
 - The main JS bundle is ~900 KB (highlight.js + KaTeX). Mermaid is already lazy. Could lazy-load the markdown renderer.
 - Tags in public pages link to the signed-in tag view.
