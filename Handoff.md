@@ -312,6 +312,12 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    (`Integrations.tsx`), "View as site" chip on private notebooks (public endpoints allow signed-in readers, `preview`).
    Not yet: a public hub for anonymous visitors, per-site custom accent colour.
 
+14. **User guide** (done): `docs/guide/` is a step-by-step guide for new users (install, first steps, notes, search,
+   organizing, sharing and doc sites, apps and capture, admin) with screenshots in `docs/guide/images/`, taken from
+   a local build with the demo content (Edge headless via playwright-core). `scripts/guide-to-racky.mjs <url>` copies it
+   into a "Racky user guide" notebook as nested guide pages (needs `RACKY_TOKEN` with write access; re-runnable).
+   When the UI changes, retake the screenshots and re-run the script.
+
 ## Demo content
 
 `server/src/demo.ts` (`seedDemo`) builds the demo notebooks: `homelab-apps` (public doc site about the owner's apps,
