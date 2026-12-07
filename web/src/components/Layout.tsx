@@ -7,7 +7,7 @@ import { CommandPalette } from "./CommandPalette";
 import { PageTree } from "./PageTree";
 import { useSavedSearches } from "./SavedSearches";
 import { useUnread } from "../pages/InboxPage";
-import { syncOfflineNow, canWrite } from "../api";
+import { api, syncOfflineNow, canWrite, type Notebook } from "../api";
 import type { OfflineStatus } from "../offline";
 
 /** Builds a nested tag tree from flat tags like "work/racky". */
@@ -52,6 +52,17 @@ export function Layout() {
   const nbMatch = loc.pathname.match(/^\/nb\/([^/]+)/);
   const openNbId = nbMatch ? notebooks.find((n) => n.slug === decodeURIComponent(nbMatch[1]!))?.id : loc.pathname.startsWith("/n/") ? current.notebookId : undefined;
   const activeNoteId = loc.pathname.startsWith("/n/") ? current.noteId : undefined;
+
+  // Sidebar sections: your everyday notebooks, guides (repo docs and reference), and what others shared.
+  // Pinned ones first, then by title. Each person sorts their own sidebar (see services/sidebar.ts).
+  const ordered = [...notebooks].sort((a, b) => Number(!!b.sidebarPinned) - Number(!!a.sidebarPinned) || a.title.localeCompare(b.title));
+  const isGuide = (n: Notebook) => n.section === "guides";
+  const mineList = ordered.filter((n) => !isGuide(n) && n.role === "owner");
+  const sharedList = ordered.filter((n) => !isGuide(n) && n.role !== "owner");
+  const guideList = ordered.filter(isGuide);
+  const [guidesOpen, setGuidesOpenState] = useState(() => localStorage.getItem("racky.guidesOpen") !== "0");
+  const setGuidesOpen = (v: boolean) => { setGuidesOpenState(v); localStorage.setItem("racky.guidesOpen", v ? "1" : "0"); };
+  const openGuide = guideList.find((n) => n.id === openNbId);
 
   // Shortcuts: "/" focuses search, "c" or "n" new memo (focus composer).
   useEffect(() => {
@@ -113,28 +124,24 @@ export function Layout() {
         </nav>
         <div className="side-head">Notebooks <button className="icon-btn" title="New notebook" onClick={() => setDialog(true)}><Icon name="plus" size={16} /></button></div>
         <nav>
-          {notebooks.filter((n) => n.role === "owner").map((n) => (
-            <div key={n.id}>
-              <NavLink to={`/nb/${n.slug}`} className="side-link">
-                <Icon name="book" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
-                {n.visibility === "public" && <Icon name="globe" size={13} className="muted" />}
-                {n.visibility === "shared" && <Icon name="users" size={13} className="muted" />}
-              </NavLink>
-              {openNbId === n.id && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
-            </div>
-          ))}
+          {mineList.map((n) => <NotebookRow key={n.id} n={n} open={openNbId === n.id} activeNoteId={activeNoteId} />)}
         </nav>
+        {guideList.length > 0 && (
+          <button className="side-head side-toggle" onClick={() => setGuidesOpen(!guidesOpen)} aria-expanded={guidesOpen}>
+            <span>Guides <span className="side-count">{guideList.length}</span></span>
+            <span className="side-caret" aria-hidden>{guidesOpen ? "▾" : "▸"}</span>
+          </button>
+        )}
+        {guidesOpen && (
+          <nav>
+            {guideList.map((n) => <NotebookRow key={n.id} n={n} open={openNbId === n.id} activeNoteId={activeNoteId} />)}
+          </nav>
+        )}
+        {/* Keep an open guide visible even while the section is folded. */}
+        {!guidesOpen && openGuide && <nav><NotebookRow n={openGuide} open activeNoteId={activeNoteId} /></nav>}
         <div className="side-head">Shared with me</div>
         <nav>
-          {notebooks.filter((n) => n.role !== "owner").map((n) => (
-            <div key={n.id}>
-              <NavLink to={`/nb/${n.slug}`} className="side-link">
-                <Icon name="users" size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
-                {!canWrite(n.role) && <span className="muted small">{n.role === "commenter" ? "comment" : "view"}</span>}
-              </NavLink>
-              {openNbId === n.id && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
-            </div>
-          ))}
+          {sharedList.map((n) => <NotebookRow key={n.id} n={n} open={openNbId === n.id} activeNoteId={activeNoteId} />)}
           <NavLink to="/?shared=1" className={() => `side-link ${params.get("shared") ? "active" : ""}`}><Icon name="link" size={16} /> Shared notes</NavLink>
         </nav>
         {tags.length > 0 && <div className="side-head">Tags</div>}
@@ -161,5 +168,46 @@ function SyncState({ s }: { s: OfflineStatus }) {
     <button className={`sync-state ${s.online ? "" : "off"}`} title={s.error ?? (s.lastSync ? `Last sync ${new Date(s.lastSync).toLocaleTimeString()}` : "")} onClick={() => void syncOfflineNow()}>
       <span className="dot" /> {label}
     </button>
+  );
+}
+
+/** A notebook in the sidebar, with a menu to pin it or move it between Notebooks and Guides. */
+function NotebookRow({ n, open, activeNoteId }: { n: Notebook; open: boolean; activeNoteId?: string }) {
+  const { refresh, toast } = useStore();
+  const [menu, setMenu] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setMenu(false); };
+    addEventListener("mousedown", close);
+    return () => removeEventListener("mousedown", close);
+  }, [menu]);
+  const change = async (b: { section?: "notebooks" | "guides"; pinned?: boolean }) => {
+    setMenu(false);
+    try { await api.setSidebar(n.id, b); await refresh(); } catch (e) { toast((e as Error).message); }
+  };
+  const mine = n.role === "owner";
+  return (
+    <div className="side-nb" ref={ref}>
+      <NavLink to={`/nb/${n.slug}`} className="side-link">
+        <Icon name={mine || n.section === "guides" ? "book" : "users"} size={16} /> <span className="ellipsis">{n.title}</span><span className="grow" />
+        {n.sidebarPinned && <Icon name="pin" size={12} className="muted side-pin" />}
+        {mine && n.visibility === "public" && <Icon name="globe" size={13} className="muted" />}
+        {mine && n.visibility === "shared" && <Icon name="users" size={13} className="muted" />}
+        {!mine && !canWrite(n.role) && <span className="muted small">{n.role === "commenter" ? "comment" : "view"}</span>}
+      </NavLink>
+      <button className="icon-btn side-more" title="Pin or move" aria-label={`Pin or move ${n.title}`} onClick={() => setMenu(!menu)}>
+        <Icon name="more" size={14} />
+      </button>
+      {menu && (
+        <div className="menu-pop side-menu" role="menu">
+          <button role="menuitem" onClick={() => change({ pinned: !n.sidebarPinned })}>{n.sidebarPinned ? "Unpin" : "Pin to the top"}</button>
+          {n.section === "guides"
+            ? <button role="menuitem" onClick={() => change({ section: "notebooks" })}>Move to {mine ? "Notebooks" : "Shared with me"}</button>
+            : <button role="menuitem" onClick={() => change({ section: "guides" })}>Move to Guides</button>}
+        </div>
+      )}
+      {open && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
+    </div>
   );
 }

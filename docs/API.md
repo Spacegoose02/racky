@@ -88,6 +88,7 @@ The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: ever
 | POST | `/notebooks` | `{ title, slug?, description?, visibility? }` |
 | GET | `/notebooks/:idOrSlug` | |
 | PATCH | `/notebooks/:idOrSlug` | owner only |
+| PUT | `/notebooks/:id/sidebar` | `{ section?: "notebooks" \| "guides" \| null, pinned? }`: where the notebook sits in your own sidebar (null = automatic: repo docs are guides). `GET /notebooks` returns `section` and `sidebarPinned` |
 | DELETE | `/notebooks/:idOrSlug` | owner only, trashes its notes too |
 
 ## Notes

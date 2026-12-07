@@ -14,6 +14,8 @@ export type Visibility = "private" | "shared" | "public";
 export interface Notebook {
   id: string; slug: string; title: string; description: string; visibility: Visibility;
   ownerId: string; createdAt: string; updatedAt: string; role?: Role; encryption?: Encryption | null;
+  /** Your own sidebar: Notebooks (everyday) or Guides (repo docs and reference), and pinned to the top. */
+  section?: "notebooks" | "guides"; sidebarPinned?: boolean;
 }
 export type NoteKind = "note" | "memo" | "guide";
 export interface Note {
@@ -161,6 +163,8 @@ const net = {
 
   notebooks: () => request<{ notebooks: Notebook[] }>("GET", "/notebooks").then((r) => r.notebooks),
   notebook: (id: string) => request<Notebook>("GET", `/notebooks/${encodeURIComponent(id)}`),
+  setSidebar: (id: string, b: { section?: "notebooks" | "guides" | null; pinned?: boolean }) =>
+    request<{ section: "notebooks" | "guides"; sidebarPinned: boolean }>("PUT", `/notebooks/${id}/sidebar`, b),
   createNotebook: (b: Partial<Notebook>) => request<Notebook>("POST", "/notebooks", b),
   updateNotebook: (id: string, b: Partial<Notebook>) => request<Notebook>("PATCH", `/notebooks/${id}`, b),
   deleteNotebook: (id: string) => request<void>("DELETE", `/notebooks/${id}`),

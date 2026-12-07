@@ -9,6 +9,7 @@ import { HttpError, badRequest } from "./util.js";
 import { publicUser } from "./services/users.js";
 import { createToken, listTokens, revokeToken } from "./services/tokens.js";
 import * as NB from "./services/notebooks.js";
+import * as SIDE from "./services/sidebar.js";
 import * as N from "./services/notes.js";
 import * as A from "./services/attachments.js";
 import { pullChanges } from "./services/sync.js";
@@ -308,7 +309,8 @@ export function createApp(ctx: Ctx) {
   });
 
   // Notebooks
-  api.get("/notebooks", (c) => c.json({ notebooks: NB.listNotebooks(ctx, actor(c)) }));
+  api.get("/notebooks", (c) => c.json({ notebooks: SIDE.withSidebar(ctx, actor(c), NB.listNotebooks(ctx, actor(c))) }));
+  api.put("/notebooks/:id/sidebar", async (c) => c.json(SIDE.setSidebar(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SIDE.SidebarInput))));
   api.post("/notebooks", async (c) => c.json(NB.createNotebook(ctx, actor(c), await json(c.req.raw, NB.NotebookCreateFull)), 201));
   api.get("/notebooks/:id", (c) => c.json(NB.getNotebook(ctx, actor(c), c.req.param("id"))));
   api.patch("/notebooks/:id", async (c) =>

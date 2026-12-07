@@ -1,6 +1,7 @@
 import type { Actor, Ctx } from "./context.js";
 import { READABLE_NOTEBOOKS_SQL, READABLE_NOTE_SQL, readableBinds, readableNoteBinds, notebookView, roleFor, type NotebookRow } from "./notebooks.js";
 import { noteView, type NoteRow } from "./notes.js";
+import { withSidebar } from "./sidebar.js";
 
 /**
  * Pull changes for offline devices. Every write bumps a global, monotonic `seq`;
@@ -35,7 +36,7 @@ export function pullChanges(ctx: Ctx, actor: Actor, since: number, limit = 500) 
 
   const more = nbMore || noteMore;
   return {
-    notebooks: notebooks.filter((n) => n.seq <= cursor).map((n) => notebookView(n, roleFor(ctx, actor, n))),
+    notebooks: withSidebar(ctx, actor, notebooks.filter((n) => n.seq <= cursor).map((n) => notebookView(n, roleFor(ctx, actor, n)))),
     notes: notes.filter((n) => n.seq <= cursor).map((n) => noteView(ctx, n)),
     cursor,
     more,

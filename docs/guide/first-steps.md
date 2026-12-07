@@ -26,11 +26,16 @@ The sidebar on the left is the map of Racky:
 | **Knowledge base** | How your pages link together, with a graph |
 | **Trash** | Deleted notes. Restore them from here |
 | **Settings** | Theme, account, tokens, integrations and admin tools |
-| **Notebooks** | Your notebooks. Click one to open it; the `+` makes a new one |
+| **Notebooks** | Your everyday notebooks. Click one to open it; the `+` makes a new one |
+| **Guides** | Reference notebooks, such as docs pulled in from GitHub. Click the heading to fold it away |
 | **Shared with me** | Notebooks and notes other people shared with you |
 | **Tags** | Every `#tag` you've used, with a count |
 
 Every account starts with its own notebook. Make more with the `+` next to **Notebooks**.
+
+Notebooks synced from a GitHub or Forgejo repo go under **Guides** by themselves, so they don't bury
+the notebooks you write in. Hover over any notebook in the sidebar and click `···` to **pin it to
+the top** or **move it** between Notebooks and Guides. This only changes your own sidebar.
 
 ## Write your first memo
 

@@ -32,6 +32,8 @@ let nb = nbs.find((n) => n.slug === NB);
 if (!nb) nb = await call("POST", "/notebooks", { title: "Racky user guide", slug: NB, description: "How to install and use Racky, with screenshots. Source: docs/guide in the repo.", visibility: "private" });
 nb = nb.notebook ?? nb;
 console.log("notebook", nb.id, nb.slug);
+// Keep it under Guides in your sidebar, apart from your everyday notebooks.
+await call("PUT", `/notebooks/${nb.id}/sidebar`, { section: "guides" });
 
 const src = Object.fromEntries(PAGES.map((f) => [f, fs.readFileSync(path.join(dir, f), "utf8")]));
 const titles = Object.fromEntries(PAGES.map((f) => [f, titleOf(src[f])]));

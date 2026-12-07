@@ -115,7 +115,7 @@ npm run build && node server/dist/index.js   # serves web/dist too
 `attachments`, `notes_fts`, `note_shares` (direct note sharing), `note_links` (id links) and
 `note_link_titles` ([[wiki]] titles, resolved per reader when read; see services/links.ts),
 `saved_searches` (per person), `user_prefs` (per person key/value, e.g. `daily_notebook`),
-`note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
+`notebook_sidebar` (per-person section and pin), `note_comments` (one level of replies, `quote`, resolved), `notifications` (mention|comment|reply inbox),
 `attachment_text` + `attachment_fts` (words found in files), `notebook_sites` (doc-site look, custom `domain`),
 `site_versions` + `site_version_pages` (frozen copies of a public notebook's pages), `notebook_props` (property types),
 `note_props` (values indexed from front matter), `notebook_views` (saved table/board/calendar views),
@@ -317,6 +317,11 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    a local build with the demo content (Edge headless via playwright-core). `scripts/guide-to-racky.mjs <url>` copies it
    into a "Racky user guide" notebook as nested guide pages (needs `RACKY_TOKEN` with write access; re-runnable).
    When the UI changes, retake the screenshots and re-run the script.
+15. **Sidebar sections** (done, v0.24.0): `services/sidebar.ts`, table `notebook_sidebar` (migration 20, per person:
+   `section` notebooks|guides or null = automatic, `pinned`). Automatic: a notebook fed by a repo source is a guide.
+   `GET /notebooks` and sync carry `section` + `sidebarPinned`; `PUT /notebooks/:id/sidebar { section?, pinned? }`
+   (bumps the notebook's seq so apps pick it up). Layout.tsx: Notebooks (yours), a foldable Guides section, Shared with
+   me; pinned first, then A-Z; a "···" hover menu on each row pins or moves it.
 
 ## Demo content
 

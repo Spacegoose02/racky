@@ -447,6 +447,16 @@ const MIGRATIONS: string[] = [
   CREATE INDEX source_watches_owner ON source_watches(owner_id);
   UPDATE notebooks SET slug = 'sites-notebook' WHERE slug = 'sites' AND NOT EXISTS (SELECT 1 FROM notebooks WHERE slug = 'sites-notebook');
   `,
+  // 20: where each person keeps a notebook in their sidebar (Notebooks or Guides) and which ones they pinned to the top.
+  `
+  CREATE TABLE notebook_sidebar (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
+    section TEXT,                    -- notebooks | guides; null = automatic (repo docs go to guides)
+    pinned INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, notebook_id)
+  );
+  `,
 ];
 
 export function openDb(dbPath: string): DB {
