@@ -26,7 +26,7 @@ self.addEventListener("install", (event) => {
         if (have.has(u)) continue;
         try { await stash(assets, u, await fetch(u)); } catch { /* fetched again when needed */ }
       }
-      await cache.addAll(["/racky.png", "/manifest.webmanifest"]).catch(() => {});
+      await cache.addAll(["/racky.png", "/manifest.webmanifest", "/theme-init.js"]).catch(() => {});
     })(),
   );
   self.skipWaiting();
@@ -96,8 +96,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Icons and the manifest: from the cache when offline.
-  if (url.pathname === "/racky.png" || url.pathname === "/manifest.webmanifest") {
+  // Icons, the manifest and the theme script: from the cache when offline.
+  if (url.pathname === "/racky.png" || url.pathname === "/manifest.webmanifest" || url.pathname === "/theme-init.js") {
     event.respondWith(fetch(req).catch(async () => (await caches.match(req)) || Response.error()));
   }
 });
