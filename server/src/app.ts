@@ -40,6 +40,7 @@ import * as BOT from "./services/bots.js";
 import * as ASK from "./services/ask.js";
 import * as LIVE from "./services/live.js";
 import * as HK from "./services/housekeeping.js";
+import { previewFor, withPreview } from "./services/linkPreview.js";
 import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
 import { encryptStoredSecrets } from "./secrets.js";
@@ -767,7 +768,12 @@ export function createApp(ctx: Ctx) {
       // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>.
       // On a doc-site domain the page is told which notebook it is, so "/" is that site's home.
       const site = siteHost(c);
-      const html = site ? index.replace("<head>", `<head><meta name="racky-site" content="${escapeAttr(site)}">`) : index;
+      let html = site ? index.replace("<head>", `<head><meta name="racky-site" content="${escapeAttr(site)}">`) : index;
+      // Public pages get a real title and link-preview tags (services/linkPreview.ts).
+      const host = c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || c.req.header("host") || "localhost";
+      const proto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim() || new URL(c.req.url).protocol.replace(":", "");
+      const origin = !site && ctx.config.publicUrl ? ctx.config.publicUrl : `${proto}://${host}`;
+      html = withPreview(html, previewFor(ctx, new URL(c.req.url).pathname, origin, site));
       return c.html(html, 200, { "Cache-Control": "no-cache" });
     });
   } else {
