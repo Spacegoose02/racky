@@ -3,6 +3,7 @@ import type { Actor, Ctx, User } from "./context.js";
 import { badRequest, forbidden, notFound, now } from "../util.js";
 import { getUser } from "./users.js";
 import { requireNotebook, type NotebookRow } from "./notebooks.js";
+import { liveHooks } from "./liveHooks.js";
 
 /**
  * Sharing with other Racky users:
@@ -59,6 +60,7 @@ export function setNotebookMember(ctx: Ctx, actor: Actor, notebookId: string, us
        ON CONFLICT(notebook_id, user_id) DO UPDATE SET role = excluded.role`,
     )
     .run(nb.id, u.id, role, now());
+  liveHooks.closeUser(u.id); // open editors reconnect with the new role
   if (nb.visibility === "private") ctx.db.prepare("UPDATE notebooks SET visibility = 'shared' WHERE id = ?").run(nb.id);
   touchNotebook(ctx, nb.id);
   return notebookMembers(ctx, actor, nb.id);
@@ -71,6 +73,7 @@ export function removeNotebookMember(ctx: Ctx, actor: Actor, notebookId: string,
   if (actor.scope === "read") throw forbidden("token is read-only");
   const r = ctx.db.prepare("DELETE FROM notebook_members WHERE notebook_id = ? AND user_id = ?").run(nb.id, userId);
   if (!r.changes) throw notFound("member");
+  liveHooks.closeUser(userId);
   const left = (ctx.db.prepare("SELECT COUNT(*) AS n FROM notebook_members WHERE notebook_id = ?").get(nb.id) as { n: number }).n;
   if (!left && nb.visibility === "shared") ctx.db.prepare("UPDATE notebooks SET visibility = 'private' WHERE id = ?").run(nb.id);
   touchNotebook(ctx, nb.id);
@@ -130,6 +133,7 @@ export function setNoteShare(ctx: Ctx, actor: Actor, noteId: string, userId: str
        ON CONFLICT(note_id, user_id) DO UPDATE SET role = excluded.role`,
     )
     .run(n.id, u.id, role, now());
+  liveHooks.closeUser(u.id, n.id);
   touchNote(ctx, n.id);
   return noteShares(ctx, actor, n.id);
 }
@@ -139,5 +143,6 @@ export function removeNoteShare(ctx: Ctx, actor: Actor, noteId: string, userId: 
   if (userId !== actor.user.id) manageableNote(ctx, actor, noteId);
   const r = ctx.db.prepare("DELETE FROM note_shares WHERE note_id = ? AND user_id = ?").run(noteId, userId);
   if (!r.changes) throw notFound("share");
+  liveHooks.closeUser(userId, noteId);
   touchNote(ctx, noteId);
 }

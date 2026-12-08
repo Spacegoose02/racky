@@ -22,6 +22,9 @@ Other clients (`.mcp.json` style):
 On the LAN use `http://<unraid-ip>:8095/mcp`. Behind Tinyauth, `/mcp` must skip the Tinyauth
 login (requests carry a Bearer token, see deploy-unraid.md).
 
+Keep the notebooks agents read (project context, AGENTS.md files) owner-only: anyone who can edit
+them can plant instructions that your agents will then follow.
+
 ## Try it on the demo
 
 Settings > **Demo content** (admins) adds an **AI Playground** notebook made for this. Connect an agent, then tell it:

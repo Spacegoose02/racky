@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { HttpError, badRequest, forbidden, newId, notFound, now, slugify } from "../util.js";
 import { requireNotebook } from "./notebooks.js";
+import { checkUrlShape, safeFetch } from "../net.js";
+import { reveal, seal } from "../secrets.js";
 import { createNote, deleteNote, updateNote } from "./notes.js";
 import { saveAttachment } from "./attachments.js";
 import { buildSite } from "./repoSites.js";
@@ -91,6 +93,7 @@ export function listSources(ctx: Ctx, actor: Actor) {
 export function createSource(ctx: Ctx, actor: Actor, input: z.infer<typeof SourceInput>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const { nb } = requireNotebook(ctx, actor, input.notebookId, "write");
+  checkUrlShape(ctx, input.url); // the address is resolved and checked again on every fetch
   const { kind, baseUrl, repo } = parseRepoUrl(input.url);
   const id = newId();
   ctx.db
@@ -98,13 +101,14 @@ export function createSource(ctx: Ctx, actor: Actor, input: z.infer<typeof Sourc
       `INSERT INTO sources (id, owner_id, notebook_id, kind, base_url, repo, ref, paths, token, interval_hours, created_at, site)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
-    .run(id, actor.user.id, nb.id, kind, baseUrl, repo, input.ref || null, JSON.stringify(input.paths?.length ? input.paths : DEFAULT_PATHS), input.token || null, input.intervalHours ?? 6, now(), input.site ? 1 : 0);
+    .run(id, actor.user.id, nb.id, kind, baseUrl, repo, input.ref || null, JSON.stringify(input.paths?.length ? input.paths : DEFAULT_PATHS), seal(ctx, input.token || null), input.intervalHours ?? 6, now(), input.site ? 1 : 0);
   return view(raw(ctx, id)!);
 }
 
 export function updateSource(ctx: Ctx, actor: Actor, id: string, patch: z.infer<typeof SourceUpdate>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const s = requireSource(ctx, actor, id);
+  if (patch.url) checkUrlShape(ctx, patch.url);
   const parsed = patch.url ? parseRepoUrl(patch.url) : { kind: s.kind, baseUrl: s.base_url, repo: s.repo };
   const nbId = patch.notebookId ? requireNotebook(ctx, actor, patch.notebookId, "write").nb.id : s.notebook_id;
   ctx.db
@@ -116,7 +120,7 @@ export function updateSource(ctx: Ctx, actor: Actor, id: string, patch: z.infer<
       parsed.repo,
       patch.ref !== undefined ? patch.ref || null : s.ref,
       patch.paths ? JSON.stringify(patch.paths.length ? patch.paths : DEFAULT_PATHS) : s.paths,
-      patch.token !== undefined ? patch.token || null : s.token,
+      patch.token !== undefined ? seal(ctx, patch.token || null) : s.token,
       patch.intervalHours ?? s.interval_hours,
       patch.site !== undefined ? (patch.site ? 1 : 0) : s.site,
       s.id,
@@ -140,11 +144,13 @@ export interface RepoInfo {
 }
 
 export function client(ctx: Ctx, s: Pick<SourceRow, "repo" | "kind" | "base_url" | "token">) {
-  const f = ctx.fetch ?? fetch;
+  // Every request (and redirect) is checked against private addresses: the repo address is user input.
+  const f = (url: string, init: RequestInit) => safeFetch(ctx, url, init);
   const [owner, name] = s.repo.split("/") as [string, string];
   const apiBase = s.kind === "github" ? "https://api.github.com" : `${s.base_url}/api/v1`;
   const headers: Record<string, string> = { "User-Agent": "Racky", Accept: s.kind === "github" ? "application/vnd.github+json" : "application/json" };
-  if (s.token) headers.Authorization = s.kind === "github" ? `Bearer ${s.token}` : `token ${s.token}`;
+  const token = reveal(ctx, s.token);
+  if (token) headers.Authorization = s.kind === "github" ? `Bearer ${token}` : `token ${token}`;
 
   const get = async (url: string) => {
     const r = await f(url, { headers });

@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { HttpError, badRequest, forbidden, newId, newToken, notFound, now, sha256 } from "../util.js";
 import { requireNotebook } from "./notebooks.js";
+import { readCapped, safeFetch } from "../net.js";
+import { revealConfig, sealConfig } from "../secrets.js";
 import { createNote, updateNote, type NoteView } from "./notes.js";
 import {
   captureNotebook, fileLink, hookActor, hookListeners, markHookUsed, rawHook, saveBytes, isAudio,
@@ -56,13 +58,17 @@ export async function saveMessage(ctx: Ctx, h: HookRow, msg: InMessage): Promise
   return note;
 }
 
-async function download(url: string, headers: Record<string, string> = {}): Promise<Uint8Array> {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(60_000) });
+/**
+ * Fetches a file a message links to, reading at most 25 MB. Addresses that came from a message (chat
+ * webhooks, Discord) are checked so they can't reach the server's own network; Telegram's own file
+ * server (set by the admin) isn't.
+ */
+async function download(ctx: Ctx, url: string, opts: { trusted?: boolean } = {}): Promise<Uint8Array> {
+  const init = { signal: AbortSignal.timeout(60_000) };
+  const res = opts.trusted ? await fetch(url, init) : await safeFetch({ ...ctx, fetch: undefined }, url, init);
   if (!res.ok) throw new Error(`download failed (${res.status})`);
   if (Number(res.headers.get("content-length") ?? 0) > MAX_FILE) throw new Error("file over 25 MB");
-  const buf = new Uint8Array(await res.arrayBuffer());
-  if (buf.byteLength > MAX_FILE) throw new Error("file over 25 MB");
-  return buf;
+  return readCapped(res.body, MAX_FILE, () => new Error("file over 25 MB"));
 }
 
 function insertHook(ctx: Ctx, actor: Actor, kind: HookRow["kind"], name: string, notebookId: string | null, config: object, tokenHash: string | null = null) {
@@ -71,11 +77,12 @@ function insertHook(ctx: Ctx, actor: Actor, kind: HookRow["kind"], name: string,
   const id = newId();
   ctx.db
     .prepare("INSERT INTO capture_hooks (id, user_id, kind, name, token_hash, notebook_id, config, created_at) VALUES (?,?,?,?,?,?,?,?)")
-    .run(id, actor.user.id, kind, name, tokenHash, nb, JSON.stringify(config), now());
+    .run(id, actor.user.id, kind, name, tokenHash, nb, JSON.stringify(sealConfig(ctx, config)), now());
   return rawHook(ctx, id)!;
 }
-const cfg = <T>(h: HookRow) => JSON.parse(h.config) as T;
-const setCfg = (ctx: Ctx, id: string, c: object) => ctx.db.prepare("UPDATE capture_hooks SET config = ? WHERE id = ?").run(JSON.stringify(c), id);
+// Bot tokens are stored encrypted (see secrets.ts).
+const cfg = <T extends object>(ctx: Ctx, h: HookRow) => revealConfig(ctx, JSON.parse(h.config) as T);
+const setCfg = (ctx: Ctx, id: string, c: object) => ctx.db.prepare("UPDATE capture_hooks SET config = ? WHERE id = ?").run(JSON.stringify(sealConfig(ctx, c)), id);
 
 // ---- Chat webhook (Dendrop and anything else) ----
 
@@ -130,7 +137,7 @@ export async function receiveChat(ctx: Ctx, token: string, req: Request) {
     const mime = f.contentType || f.mime || "application/octet-stream";
     try {
       if (f.content) files.push({ filename, mime, bytes: new Uint8Array(Buffer.from(f.content, "base64")) });
-      else if (f.url && /^https?:/i.test(f.url)) files.push({ filename, mime, bytes: await download(f.url) });
+      else if (f.url && /^https?:/i.test(f.url)) files.push({ filename, mime, bytes: await download(ctx, f.url) });
     } catch (e) {
       markHookUsed(ctx, h.id, `couldn't get ${filename}: ${(e as Error).message}`);
     }
@@ -167,7 +174,7 @@ export const TelegramCreate = z.object({
 export async function createTelegramHook(ctx: Ctx, actor: Actor, input: z.infer<typeof TelegramCreate>, view: (h: HookRow) => HookView) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const taken = (ctx.db.prepare("SELECT config FROM capture_hooks WHERE kind = 'telegram'").all() as { config: string }[])
-    .some((r) => (JSON.parse(r.config) as TgConfig).botToken === input.botToken);
+    .some((r) => revealConfig(ctx, JSON.parse(r.config) as TgConfig).botToken === input.botToken);
   if (taken) throw new HttpError(409, "conflict", "that bot is already connected");
   const me = await tg<{ username: string }>(input.botToken, "getMe");
   await tg(input.botToken, "deleteWebhook", { drop_pending_updates: true }).catch(() => {});
@@ -189,14 +196,14 @@ export function startTelegram(ctx: Ctx, hookId: string) {
     while (!stop.signal.aborted && ctx.db.open) {
       const h = rawHook(ctx, hookId);
       if (!h) break;
-      const c = cfg<TgConfig>(h);
+      const c = cfg<TgConfig>(ctx, h);
       try {
         const updates = await tg<TgUpdate[]>(c.botToken, "getUpdates", { offset: c.offset, timeout: telegramTiming.pollSeconds, allowed_updates: ["message"] }, telegramTiming.pollSeconds * 1000 + 15_000);
         for (const u of updates) {
           if (stop.signal.aborted || !ctx.db.open) return;
           const fresh = rawHook(ctx, hookId);
           if (!fresh) return;
-          setCfg(ctx, hookId, { ...cfg<TgConfig>(fresh), offset: u.update_id + 1 });
+          setCfg(ctx, hookId, { ...cfg<TgConfig>(ctx, fresh), offset: u.update_id + 1 });
           if (u.message) await handleTelegram(ctx, rawHook(ctx, hookId)!, u.message).catch((e) => markHookUsed(ctx, hookId, (e as Error).message));
         }
         backoff = 1000;
@@ -230,7 +237,7 @@ interface TgMessage {
 interface TgUpdate { update_id: number; message?: TgMessage }
 
 async function handleTelegram(ctx: Ctx, h: HookRow, m: TgMessage) {
-  const c = cfg<TgConfig>(h);
+  const c = cfg<TgConfig>(ctx, h);
   const say = (text: string) => tg(c.botToken, "sendMessage", { chat_id: m.chat.id, text, reply_to_message_id: m.message_id, disable_web_page_preview: true }).catch(() => {});
   const text = (m.text ?? m.caption ?? "").trim();
   if (c.chatId === null) {
@@ -261,7 +268,7 @@ async function handleTelegram(ctx: Ctx, h: HookRow, m: TgMessage) {
   for (const w of want) {
     if ((w.f.file_size ?? 0) > 20 * 1024 * 1024) { await say(`${w.name} is over 20 MB, which bots can't download.`); continue; }
     const info = await tg<{ file_path: string }>(c.botToken, "getFile", { file_id: w.f.file_id });
-    files.push({ filename: w.name, mime: w.mime, bytes: await download(`${TG()}/file/bot${c.botToken}/${info.file_path}`) });
+    files.push({ filename: w.name, mime: w.mime, bytes: await download(ctx, `${TG()}/file/bot${c.botToken}/${info.file_path}`, { trusted: true }) });
   }
   if (!text && !files.length) return;
   const from = m.chat.type === "private" ? null : m.from?.first_name ?? m.from?.username ?? null;
@@ -271,7 +278,7 @@ async function handleTelegram(ctx: Ctx, h: HookRow, m: TgMessage) {
 }
 
 export function relinkTelegram(ctx: Ctx, h: HookRow) {
-  const c = cfg<TgConfig>(h);
+  const c = cfg<TgConfig>(ctx, h);
   setCfg(ctx, h.id, { ...c, chatId: null, chatName: null, linkCode: linkCode() });
 }
 
@@ -345,12 +352,14 @@ const ephemeral = (content: string) => ({ type: 4, data: { content, flags: 64 } 
 export async function receiveDiscord(ctx: Ctx, hookId: string, req: Request): Promise<object> {
   const h = rawHook(ctx, hookId);
   if (!h || h.kind !== "discord") throw notFound("hook");
-  const c = cfg<DcConfig>(h);
+  const c = cfg<DcConfig>(ctx, h);
   const body = await req.text();
   const sig = req.headers.get("x-signature-ed25519") ?? "";
   const ts = req.headers.get("x-signature-timestamp") ?? "";
   const ok = /^[0-9a-f]{128}$/i.test(sig) && verifySig(null, Buffer.from(ts + body), publicKeyObject(c.publicKey), Buffer.from(sig, "hex"));
   if (!ok) throw new HttpError(401, "unauthorized", "invalid request signature");
+  // A signed request replayed later is refused: Discord sends it within seconds.
+  if (!/^\d{1,12}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) throw new HttpError(401, "unauthorized", "request timestamp too old");
   const i = JSON.parse(body) as Interaction;
   if (i.type === 1) return { type: 1 }; // PING
   if (i.type !== 2 || !i.data) return ephemeral("Racky doesn't handle that yet.");
@@ -384,7 +393,7 @@ export async function receiveDiscord(ctx: Ctx, hookId: string, req: Request): Pr
     const files: InFile[] = [];
     for (const a of msg.atts.slice(0, MAX_FILES)) {
       if ((a.size ?? 0) > MAX_FILE) continue;
-      files.push({ filename: a.filename, mime: a.content_type ?? "application/octet-stream", bytes: await download(a.url) });
+      files.push({ filename: a.filename, mime: a.content_type ?? "application/octet-stream", bytes: await download(ctx, a.url) });
     }
     const note = await saveMessage(ctx, h, { text: msg.text, files, via: "Discord", from: msg.from, link: msg.link });
     const link = noteUrl(ctx, note.id);
@@ -401,7 +410,7 @@ export async function receiveDiscord(ctx: Ctx, hookId: string, req: Request): Pr
 }
 
 export function relinkDiscord(ctx: Ctx, h: HookRow) {
-  const c = cfg<DcConfig>(h);
+  const c = cfg<DcConfig>(ctx, h);
   setCfg(ctx, h.id, { ...c, userIds: [], linkCode: linkCode() });
 }
 

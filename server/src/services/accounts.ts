@@ -1,14 +1,15 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Actor, Ctx, User } from "./context.js";
-import { HttpError, badRequest, forbidden, newId, notFound, now } from "../util.js";
+import { HttpError, badRequest, forbidden, newId, notFound, now, sha256 } from "../util.js";
+import { liveHooks } from "./liveHooks.js";
 import { getUser, getUserByName } from "./users.js";
 
 /**
  * Racky accounts. Every person has a Racky account (username + password, managed by an admin).
  * A Tinyauth sign-in links to an existing account: by its linked Tinyauth name, then the same
- * username, then the same email. Unknown Tinyauth users get a new account (RACKY_PROXY_CREATE_USERS,
- * default on) or are refused.
+ * username, then the same email (only with RACKY_PROXY_SECRET). Unknown Tinyauth users get a new account (RACKY_PROXY_CREATE_USERS,
+ * default off) or are refused.
  */
 
 // ---------- passwords (scrypt) ----------
@@ -70,7 +71,8 @@ export function resolveProxyUser(ctx: Ctx, proxyName: string, email?: string | n
     (ctx.db.prepare("SELECT * FROM users WHERE proxy_username = ? COLLATE NOCASE").get(name) as User | undefined) ??
     // Same username, unless that account is explicitly linked to a different Tinyauth name.
     (ctx.db.prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE AND (proxy_username IS NULL OR proxy_username = ? COLLATE NOCASE)").get(name, name) as User | undefined) ??
-    (em ? (ctx.db.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE AND proxy_username IS NULL").get(em) as User | undefined) : undefined);
+    // By email only when the proxy proves itself with RACKY_PROXY_SECRET: without it the email header could be forged.
+    (em && ctx.config.proxySecret ? (ctx.db.prepare("SELECT * FROM users WHERE email = ? COLLATE NOCASE AND proxy_username IS NULL").get(em) as User | undefined) : undefined);
   if (u) {
     ctx.db
       .prepare("UPDATE users SET email = COALESCE(email, ?), display_name = COALESCE(display_name, ?), last_seen_at = ? WHERE id = ?")
@@ -179,18 +181,30 @@ export function adminUpdateAccount(ctx: Ctx, actor: Actor, id: string, input: z.
   if (sets.length) ctx.db.prepare(`UPDATE users SET ${sets.join(", ")} WHERE id = ?`).run(...binds, id);
   // A new password or a disabled account signs out its browser sessions.
   if (input.password !== undefined || input.disabled) ctx.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(id);
+  if (input.disabled) liveHooks.closeUser(id);
   return accountView(getUser(ctx, id)!);
 }
 
 // ---------- self ----------
 export const PasswordChange = z.object({ current: z.string().max(500).optional(), password: PasswordRule });
 
-export function changeOwnPassword(ctx: Ctx, actor: Actor, input: z.infer<typeof PasswordChange>) {
+/** Changing your password signs out your other browser sessions; `keepSession` (this browser's cookie) stays signed in. */
+export function changeOwnPassword(ctx: Ctx, actor: Actor, input: z.infer<typeof PasswordChange>, keepSession?: string) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const u = getUser(ctx, actor.user.id)!;
   // Someone who signed in through Tinyauth may set a first password without one.
   if (u.password_hash && !verifyPassword(input.current ?? "", u.password_hash)) throw new HttpError(400, "wrong_password", "current password is wrong");
   ctx.db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(input.password), u.id);
+  ctx.db.prepare("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?").run(u.id, keepSession ? sha256(keepSession) : "");
+}
+
+/** Sign out everywhere: every browser session and every API token (apps, agents) of this account. */
+export function signOutEverywhere(ctx: Ctx, actor: Actor) {
+  if (actor.scope === "read") throw forbidden("token is read-only");
+  const sessions = ctx.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(actor.user.id).changes;
+  const tokens = ctx.db.prepare("UPDATE api_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(now(), actor.user.id).changes;
+  liveHooks.closeUser(actor.user.id);
+  return { sessions, tokens };
 }
 
 /** People you can share with: active accounts, minimal fields. */

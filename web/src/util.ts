@@ -81,3 +81,10 @@ export function plainSummary(md: string, title = "", max = 240): string {
   const cut = s.slice(0, max);
   return cut.slice(0, Math.max(cut.lastIndexOf(" "), max * 0.7)).trimEnd() + "…";
 }
+
+/**
+ * On a doc-site domain (docs.example.com) the server says which notebook this is, in
+ * <meta name="racky-site">; paths then drop the notebook.
+ */
+export const siteDomainSlug = (): string | undefined =>
+  document.querySelector('meta[name="racky-site"]')?.getAttribute("content") || undefined;

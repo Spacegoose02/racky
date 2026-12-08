@@ -143,6 +143,7 @@ function EmailHook({ hook, url, writable, onChange, onRotate }: {
         <label className="grow small">Only accept mail from<br />
           <input value={senders} placeholder="Anyone who has the address" onChange={(e) => setSenders(e.target.value)}
             onBlur={() => { const list = senders.split(/[\s,;]+/).filter(Boolean); if (list.join(", ") !== (hook.config.allowedSenders ?? []).join(", ")) void update({ allowedSenders: list }); }} />
+          <span className="muted">A From address is easy to fake, so this only filters mistakes and spam. Keeping the secret address private is what keeps others out.</span>
         </label>
         <label className="grow small">Notebook<br />
           <select value={hook.notebookId ?? ""} onChange={(e) => void update({ notebookId: e.target.value || null })}>

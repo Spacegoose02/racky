@@ -100,5 +100,10 @@ The full list is in [Handoff.md](../../Handoff.md#settings).
 | `RACKY_BACKUP_INTERVAL_HOURS` / `RACKY_BACKUP_KEEP` | How often to snapshot the database (24) and how many to keep (14) |
 | `RACKY_MAX_UPLOAD_BYTES` | Largest file you can attach (1 GB) |
 | `RACKY_TRUST_PROXY_HEADERS` | Only behind Tinyauth: trust the signed-in user the proxy passes on |
+| `RACKY_PROXY_SECRET` | With Tinyauth: a long random string the proxy sends as `X-Racky-Proxy-Secret`, so only the proxy can say who is signed in ([details](../deploy-unraid.md)) |
+| `RACKY_TRUSTED_PROXIES` | How many proxies sit in front of Racky, for the sign-in rate limit (default 1 behind HTTPS or Tinyauth, else 0) |
+| `RACKY_ALLOW_PRIVATE_URLS` | Hostnames on your network that repo sources, Raccboard and chat links may reach, e.g. `git.lan` (others on private addresses are refused) |
+| `RACKY_SECRET_KEY` | Key for stored tokens and API keys (32 bytes, hex or base64). Unset: Racky makes `secret.key` in the data folder; back it up with the database |
+| `RACKY_MAX_IMPORT_BYTES` | Largest notebook import (200 MB) |
 
 Next: [First steps](first-steps.md).

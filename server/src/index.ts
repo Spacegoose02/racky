@@ -12,6 +12,15 @@ import { anyPasswords } from "./services/accounts.js";
 import { attachLive } from "./services/live.js";
 
 const config = loadConfig();
+if (config.loginPassword === "change-me") {
+  console.error('[racky] RACKY_ADMIN_PASSWORD is still "change-me". Set a password of your own (or leave it empty to use Tinyauth only) and start again.');
+  process.exit(1);
+}
+if (config.trustProxyHeaders && !config.proxySecret)
+  console.warn(
+    "[racky] WARNING: RACKY_TRUST_PROXY_HEADERS=true without RACKY_PROXY_SECRET: anyone who can reach this port can sign in as anyone " +
+      "by sending a Remote-User header. Set RACKY_PROXY_SECRET and have the proxy send it as X-Racky-Proxy-Secret (docs/deploy-unraid.md).",
+  );
 fs.mkdirSync(config.attachmentsDir, { recursive: true });
 const db = openDb(config.dbPath);
 const ctx = { db, config };

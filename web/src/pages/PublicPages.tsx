@@ -3,15 +3,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, timeAgo, type Note, type PublicSite, type Site } from "../api";
 import { applyTheme } from "../theme";
 import { Markdown } from "../components/Markdown";
-import { headings } from "../util";
+import { headings, siteDomainSlug } from "../util";
 import { withTitleHeading } from "../props";
 import { slugify } from "../wikilinks";
 import { useStore } from "../store";
 import { Landing, isLanding } from "../components/Landing";
 
-declare global { interface Window { __RACKY_SITE__?: string } }
-/** On a doc-site domain (docs.example.com) the server says which notebook this is; paths then drop the notebook. */
-export const siteDomainSlug = () => window.__RACKY_SITE__;
+export { siteDomainSlug } from "../util";
 
 /**
  * Public documentation layout, e.g. notes.sgiu.net/bingebandit/install, or /bingebandit/v/1.0/install

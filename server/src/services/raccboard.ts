@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
 import { HttpError, badRequest, forbidden, notFound, now } from "../util.js";
 import { getNote, requireNote } from "./notes.js";
+import { checkUrlShape, safeFetch } from "../net.js";
+import { reveal, seal } from "../secrets.js";
 
 /**
  * Raccboard (the kanban app) integration. Each user connects their Raccboard with a personal
@@ -33,7 +35,8 @@ function account(ctx: Ctx, actor: Actor, required = true) {
 }
 
 function api(ctx: Ctx, base: string, token: string) {
-  const f = ctx.fetch ?? fetch;
+  // The Raccboard address is user input: private addresses are refused (unless allowed) on every call and redirect.
+  const f = (url: string, init: RequestInit) => safeFetch(ctx, url, init);
   return async <T = unknown>(method: string, p: string, body?: unknown): Promise<T> => {
     let r: Response;
     try {
@@ -43,6 +46,7 @@ function api(ctx: Ctx, base: string, token: string) {
         body: body !== undefined ? JSON.stringify(body) : undefined,
       });
     } catch (e) {
+      if (e instanceof HttpError) throw e;
       throw new HttpError(502, "upstream", `can't reach Raccboard at ${base}: ${(e as Error).message}`);
     }
     if (r.status === 401) throw new HttpError(502, "upstream", "Raccboard rejected the token; reconnect it in Settings");
@@ -54,7 +58,7 @@ function api(ctx: Ctx, base: string, token: string) {
 
 function client(ctx: Ctx, actor: Actor) {
   const a = account(ctx, actor)!;
-  return { base: a.base_url, call: api(ctx, a.base_url, a.token) };
+  return { base: a.base_url, call: api(ctx, a.base_url, reveal(ctx, a.token)) };
 }
 
 export function status(ctx: Ctx, actor: Actor) {
@@ -64,11 +68,12 @@ export function status(ctx: Ctx, actor: Actor) {
 
 export async function connect(ctx: Ctx, actor: Actor, input: z.infer<typeof ConnectInput>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
+  checkUrlShape(ctx, input.url);
   const base = input.url.replace(/\/+$/, "").replace(/\/api$/, "");
   const boards = await api(ctx, base, input.token)<unknown[]>("GET", "/boards"); // proves the token works
   ctx.db
     .prepare("INSERT INTO raccboard_accounts (user_id, base_url, token, created_at) VALUES (?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET base_url=excluded.base_url, token=excluded.token")
-    .run(actor.user.id, base, input.token.trim(), now());
+    .run(actor.user.id, base, seal(ctx, input.token.trim()), now());
   return { ...status(ctx, actor), boards: Array.isArray(boards) ? boards.length : 0 };
 }
 
@@ -152,7 +157,7 @@ export async function linkedCards(ctx: Ctx, actor: Actor, noteId: string) {
   if (!rows.length) return [];
   const a = account(ctx, actor, false);
   if (!a) return rows.map((r) => ({ cardId: r.card_id, title: r.card_title, url: null, live: false }));
-  const call = api(ctx, a.base_url, a.token);
+  const call = api(ctx, a.base_url, reveal(ctx, a.token));
   return Promise.all(
     rows.map(async (r) => {
       try {

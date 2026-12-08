@@ -12,8 +12,23 @@ export interface Config {
   proxyUserHeader: string;
   proxyEmailHeader: string;
   proxyNameHeader: string;
+  /**
+   * Shared secret the proxy sends in proxySecretHeader. When set, identity headers are trusted only on
+   * requests that carry it, so the Racky port can stay reachable directly (password sign-in) without
+   * anyone being able to forge Remote-User.
+   */
+  proxySecret: string | null;
+  proxySecretHeader: string;
   /** Tinyauth users with no matching Racky account get one made automatically (else they're refused). */
   proxyCreateUsers: boolean;
+  /** How many reverse proxies sit in front of Racky: the client IP is that many entries from the right of X-Forwarded-For. */
+  trustedProxies: number;
+  /** Hostnames on a private network that repo sources, Raccboard and chat downloads may still reach (e.g. a LAN Forgejo). */
+  allowPrivateUrls: string[];
+  /** Key for secrets stored in the database (32 bytes, base64 or hex). Unset: a key file in dataDir. */
+  secretKey: string | null;
+  /** Largest notebook import (zip or markdown) accepted, in bytes. */
+  maxImportBytes: number;
   /** Microsoft app (client) id for OneNote import. Admins can also set it in Settings. */
   onenoteClientId: string | null;
   /** Usernames that are always admins. */
@@ -49,7 +64,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     proxyUserHeader: (env.RACKY_PROXY_USER_HEADER ?? "Remote-User").toLowerCase(),
     proxyEmailHeader: (env.RACKY_PROXY_EMAIL_HEADER ?? "Remote-Email").toLowerCase(),
     proxyNameHeader: (env.RACKY_PROXY_NAME_HEADER ?? "Remote-Name").toLowerCase(),
-    proxyCreateUsers: bool(env.RACKY_PROXY_CREATE_USERS, true),
+    proxySecret: env.RACKY_PROXY_SECRET?.trim() || null,
+    proxySecretHeader: (env.RACKY_PROXY_SECRET_HEADER?.trim() || "X-Racky-Proxy-Secret").toLowerCase(),
+    proxyCreateUsers: bool(env.RACKY_PROXY_CREATE_USERS, false),
+    trustedProxies: trustedProxies(env),
+    allowPrivateUrls: (env.RACKY_ALLOW_PRIVATE_URLS ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase().replace(/^\[|\]$/g, ""))
+      .filter(Boolean),
+    secretKey: env.RACKY_SECRET_KEY?.trim() || null,
+    maxImportBytes: Number(env.RACKY_MAX_IMPORT_BYTES ?? 200 * 1024 * 1024),
     onenoteClientId: env.RACKY_ONENOTE_CLIENT_ID?.trim() || null,
     adminUsers: (env.RACKY_ADMIN_USERS ?? "")
       .split(",")
@@ -62,6 +86,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: bool(env.RACKY_SECURE_COOKIES, (env.RACKY_PUBLIC_URL ?? "").startsWith("https://")),
     webDir: env.RACKY_WEB_DIR ? path.resolve(env.RACKY_WEB_DIR) : defaultWebDir(),
   };
+}
+
+/** RACKY_TRUSTED_PROXIES, else 1 behind https or Tinyauth (Nginx Proxy Manager), else 0. */
+function trustedProxies(env: NodeJS.ProcessEnv): number {
+  const raw = env.RACKY_TRUSTED_PROXIES?.trim();
+  const n = Number(raw);
+  if (raw && Number.isInteger(n) && n >= 0) return n;
+  return (env.RACKY_PUBLIC_URL ?? "").startsWith("https://") || bool(env.RACKY_TRUST_PROXY_HEADERS, false) ? 1 : 0;
 }
 
 /** web/dist next to the server, when it has been built. */

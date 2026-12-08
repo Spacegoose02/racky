@@ -76,9 +76,20 @@ export async function importIntoNotebook(ctx: Ctx, actor: Actor, idOrSlug: strin
   const { nb } = requireNotebook(ctx, actor, idOrSlug, "write");
   let files: Record<string, Uint8Array>;
   if (/\.zip$/i.test(filename)) {
+    // Unpacked in memory, so the unpacked size is capped too (a small zip can hold gigabytes of zeros).
+    const maxUnpacked = ctx.config.maxImportBytes * 5;
+    let unpacked = 0;
     try {
-      files = unzipSync(data, { filter: (f) => !f.name.endsWith("/") && !/(^|\/)(__MACOSX|\.git|\.obsidian|node_modules)\//.test(f.name) });
-    } catch {
+      files = unzipSync(data, {
+        filter: (f) => {
+          const keep = !f.name.endsWith("/") && !/(^|\/)(__MACOSX|\.git|\.obsidian|node_modules)\//.test(f.name);
+          if (keep) unpacked += f.originalSize;
+          if (unpacked > maxUnpacked) throw new HttpError(413, "too_large", `the zip unpacks to more than ${maxUnpacked} bytes`);
+          return keep;
+        },
+      });
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
       throw badRequest("that zip file couldn't be read");
     }
   } else if (isMarkdownFile(filename) || /\.txt$/i.test(filename)) {

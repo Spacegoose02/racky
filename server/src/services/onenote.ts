@@ -6,6 +6,7 @@ import { createNote, updateNote } from "./notes.js";
 import { saveAttachment } from "./attachments.js";
 import { requireAdmin } from "./accounts.js";
 import { onenoteToMarkdown, pageResources, resourceId } from "./onenoteHtml.js";
+import { reveal, seal } from "../secrets.js";
 
 /**
  * Direct OneNote import through Microsoft Graph.
@@ -100,7 +101,7 @@ export async function pollSignIn(ctx: Ctx, actor: Actor) {
       `INSERT INTO onenote_accounts (user_id, account, access_token, refresh_token, expires_at, created_at) VALUES (?,?,?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET account = excluded.account, access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at`,
     )
-    .run(actor.user.id, name, j.access_token, j.refresh_token, Date.now() + Number(j.expires_in ?? 3600) * 1000, now());
+    .run(actor.user.id, name, seal(ctx, j.access_token), seal(ctx, j.refresh_token), Date.now() + Number(j.expires_in ?? 3600) * 1000, now());
   return { status: "connected", account: name };
 }
 
@@ -120,14 +121,14 @@ export function status(ctx: Ctx, actor: Actor) {
 async function accessToken(ctx: Ctx, userId: string): Promise<string> {
   const a = account(ctx, userId);
   if (!a) throw new HttpError(409, "not_connected", "Sign in to Microsoft first");
-  if (a.access_token && a.expires_at > Date.now() + 60_000) return a.access_token;
-  const { ok, j } = await form(ctx, `${LOGIN}/token`, { grant_type: "refresh_token", client_id: requireClient(ctx), refresh_token: a.refresh_token, scope: SCOPE });
+  if (a.access_token && a.expires_at > Date.now() + 60_000) return reveal(ctx, a.access_token);
+  const { ok, j } = await form(ctx, `${LOGIN}/token`, { grant_type: "refresh_token", client_id: requireClient(ctx), refresh_token: reveal(ctx, a.refresh_token), scope: SCOPE });
   if (!ok) {
     ctx.db.prepare("DELETE FROM onenote_accounts WHERE user_id = ?").run(userId);
     throw new HttpError(409, "not_connected", "The Microsoft sign-in expired. Sign in again.");
   }
   ctx.db.prepare("UPDATE onenote_accounts SET access_token = ?, refresh_token = ?, expires_at = ? WHERE user_id = ?")
-    .run(j.access_token, j.refresh_token ?? a.refresh_token, Date.now() + Number(j.expires_in ?? 3600) * 1000, userId);
+    .run(seal(ctx, j.access_token), j.refresh_token ? seal(ctx, j.refresh_token) : a.refresh_token, Date.now() + Number(j.expires_in ?? 3600) * 1000, userId);
   return j.access_token;
 }
 

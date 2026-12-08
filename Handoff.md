@@ -24,8 +24,8 @@ write notes through API tokens and the MCP server at `/mcp`.
 | Search | SQLite FTS5 (`notes_fts`), prefix matching, `<mark>` snippets |
 | Web app | React 19 + Vite + react-router, markdown via react-markdown (GFM, KaTeX math, highlight.js, Mermaid lazy-loaded). Plain CSS with variables, dark and light themes |
 | Desktop / mobile | Tauri 2 wrapping the web app. Each platform should feel native: Android optimised for phones, Windows the most feature-rich (managing, bulk ops) |
-| Sign-in | Tinyauth forward-auth in Nginx Proxy Manager sets `Remote-User` / `Remote-Email` / `Remote-Name`; Racky trusts them only with `RACKY_TRUST_PROXY_HEADERS=true` |
-| Fallback sign-in | One built-in admin login (`RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD`), HttpOnly cookie session for 30 days, 5 wrong tries = 1 minute lockout per IP. Off when no password is set |
+| Sign-in | Tinyauth forward-auth in Nginx Proxy Manager sets `Remote-User` / `Remote-Email` / `Remote-Name`; Racky trusts them only with `RACKY_TRUST_PROXY_HEADERS=true` and, with `RACKY_PROXY_SECRET`, only on requests carrying the proxy's `X-Racky-Proxy-Secret` (so the port stays reachable directly for password sign-in) |
+| Fallback sign-in | One built-in admin login (`RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD`), HttpOnly cookie session for 30 days, 5 wrong tries = 1 minute lockout per IP, 10 per username = 15 minutes. Off when no password is set |
 | Apps, agents, scripts | API tokens (`Authorization: Bearer rk_...`), scope `read` or `write`, stored hashed |
 | Conflicts | In the web editor, people with the same note open edit one shared Yjs document (live editing, v0.19), so nothing is lost. Everywhere else (API, MCP, apps offline), last write received by the server wins. Every content change is a revision; the losing text stays in history and can be restored. A stale `baseVersion` returns `conflict: true` and marks the revision |
 | Upload limit | 1 GB (`RACKY_MAX_UPLOAD_BYTES`). Uploads are the raw request body, streamed to disk, never multipart |
@@ -87,12 +87,17 @@ npm run build && node server/dist/index.js   # serves web/dist too
 |---|---|---|
 | `PORT` | 8080 | |
 | `RACKY_DATA_DIR` | `./data` (`/data` in Docker) | DB, attachments, backups |
-| `RACKY_TRUST_PROXY_HEADERS` | false | Turn on only behind NPM + Tinyauth, never with the port open to the internet |
+| `RACKY_TRUST_PROXY_HEADERS` | false | Turn on only behind NPM + Tinyauth |
+| `RACKY_PROXY_SECRET` / `_HEADER` | / `X-Racky-Proxy-Secret` | with header trust on, identity headers count only on requests carrying this secret (NPM sets it), so the port can stay reachable for password sign-in. Unset: header trusted from anyone, startup warning |
+| `RACKY_TRUSTED_PROXIES` | 1 behind https or Tinyauth, else 0 | proxy hops: client IP for rate limits and the audit log = that many entries from the right of X-Forwarded-For |
+| `RACKY_ALLOW_PRIVATE_URLS` | | comma-separated hostnames that sources, watches, Raccboard and chat downloads may reach on private addresses |
+| `RACKY_SECRET_KEY` | key file `/data/secret.key` | AES-256-GCM key (32 bytes, hex or base64) for tokens and API keys stored in the DB; back up secret.key with the DB |
+| `RACKY_MAX_IMPORT_BYTES` | 209715200 | notebook import (zip unpacks to at most 5x this) |
 | `RACKY_PROXY_USER_HEADER` / `_EMAIL_HEADER` / `_NAME_HEADER` | `Remote-User` / `Remote-Email` / `Remote-Name` | |
 | `RACKY_ADMIN_USERS` | | comma-separated |
 | `RACKY_OCR_LANG` | `eng` | Tesseract languages for OCR, e.g. `eng+deu` (install the matching `tesseract-ocr-*` packages) |
 | `RACKY_ADMIN_USER` / `RACKY_ADMIN_PASSWORD` | `admin` / | first admin account; the password is used only while that account has none (first start) |
-| `RACKY_PROXY_CREATE_USERS` | true | unknown Tinyauth users get a Racky account; false = refused until an admin adds/links them |
+| `RACKY_PROXY_CREATE_USERS` | false | true = unknown Tinyauth users get a Racky account; false = refused until an admin adds/links them |
 | `RACKY_ONENOTE_CLIENT_ID` | (none) | Microsoft app id for OneNote import; admins can set it in Settings instead (docs/onenote.md) |
 | `RACKY_SECURE_COOKIES` | true when `RACKY_PUBLIC_URL` is https | |
 | `PUID` / `PGID` | 99 / 100 | Docker only: the entrypoint chowns `/data` and drops to this user |
@@ -139,6 +144,19 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 Known gap: if a user loses access to a shared notebook, devices are not told to remove it.
 
 ## Status
+
+Done (security review fixes H1-L8, branch `security-fixes`, not merged yet):
+- Attachments: only png/jpeg/gif/webp/avif, video, audio and PDF inline; everything else downloads; every file gets a sandboxing CSP
+- Sign-in limits per IP (the right X-Forwarded-For entry, `RACKY_TRUSTED_PROXIES`) and per username; failures map capped at 10,000
+- `RACKY_PROXY_SECRET`: identity headers count only with the proxy's secret; email linking only then; `RACKY_PROXY_CREATE_USERS` now defaults to false
+- `server/src/net.ts`: outgoing requests to user-typed addresses (sources, watches, Raccboard, chat and Discord files) refuse private addresses (`RACKY_ALLOW_PRIVATE_URLS` allows some), redirects are followed by hand and checked; chat downloads stream with a 25 MB cap
+- CSP, X-Frame-Options, Referrer-Policy and HSTS on the web app; the doc-site slug is now in `<meta name="racky-site">` and the theme script moved to `/theme-init.js` (no inline scripts)
+- Doc-site domains: admins only; never IPs, localhost or Racky's own host
+- `server/src/secrets.ts`: tokens and API keys in the DB are AES-256-GCM encrypted (`/data/secret.key` or `RACKY_SECRET_KEY`); old plain values are encrypted at startup
+- A password change ends your other sessions; `POST /api/me/signout-everywhere` (button in Settings); admin reset or disable ends sessions and live connections
+- Read-only tokens are refused on every non-GET except ask and live; Discord timestamps older than 5 minutes refused; a `change-me` admin password stops startup
+- Imports capped by `RACKY_MAX_IMPORT_BYTES` (zip unpacked size too); unclaimed uploads older than a day are deleted daily unless something mentions them
+- Tauri CSP set; live tickets last 60 s and are fetched fresh for every reconnect; viewers' awareness ignored; sharing changes close the person's live connections
 
 Done (multi-user + sharing, v0.4.0):
 - Racky accounts: scrypt passwords, admin adds/edits/disables/resets/merges (Settings > Users), users change their own password
@@ -223,6 +241,7 @@ Known rough edges in the web app:
 
 ## Next up (in order)
 
+1. **Security fixes**: review and merge `security-fixes`. Before deploying, set `RACKY_PROXY_SECRET` in racky.env plus the matching `proxy_set_header X-Racky-Proxy-Secret` line in NPM, put a LAN Forgejo or Raccboard host in `RACKY_ALLOW_PRIVATE_URLS` if one is used, and back up `/data/secret.key`.
 1. **Deploy**: Racky runs on Unraid via install.sh. Next: runner or PUBLISH=1 so the Docker tab manages it; then NPM + Tinyauth for notes.sgiu.net.
 2. ~~Web app~~ done.
 3. ~~Sharing~~ done (notebooks and single notes). Still to do: a public page theme for setup guides.

@@ -141,6 +141,44 @@ export function listAttachments(ctx: Ctx, actor: Actor, noteId: string) {
   return rows.map((r) => ({ ...attachmentView(r), textStatus: r.text_status ?? "pending", textMethod: r.text_method }));
 }
 
+/**
+ * Uploads that never made it into a note (pasted, then the note was abandoned) are deleted after a day.
+ * A note claims a file when it's saved with a link to it (notes.ts claimAttachments), but only for the person
+ * who uploaded it, so a file is kept while anything still mentions it: a note, an old revision, a comment, a
+ * published site version, a site logo, or a repo / OneNote import that tracks it.
+ */
+export function cleanupUnattached(ctx: Ctx, olderThanMs = 86400_000) {
+  const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+  const rows = ctx.db
+    .prepare(
+      `SELECT * FROM attachments a WHERE a.note_id IS NULL AND a.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM source_files f WHERE f.attachment_id = a.id)
+         AND NOT EXISTS (SELECT 1 FROM onenote_items o WHERE o.local_id = a.id)`,
+    )
+    .all(cutoff) as AttachmentRow[];
+  const mentioned = (id: string) => {
+    const like = `%/api/attachments/${id}%`;
+    return !!ctx.db
+      .prepare(
+        `SELECT 1 WHERE EXISTS (SELECT 1 FROM notes WHERE content LIKE @like)
+           OR EXISTS (SELECT 1 FROM note_revisions WHERE content LIKE @like)
+           OR EXISTS (SELECT 1 FROM note_comments WHERE body LIKE @like)
+           OR EXISTS (SELECT 1 FROM site_version_pages WHERE content LIKE @like)
+           OR EXISTS (SELECT 1 FROM notebook_sites WHERE logo LIKE @like)`,
+      )
+      .get({ like });
+  };
+  let n = 0;
+  for (const a of rows) {
+    if (mentioned(a.id)) continue;
+    ctx.db.prepare("DELETE FROM attachments WHERE id = ?").run(a.id);
+    ctx.db.prepare("DELETE FROM attachment_fts WHERE attachment_id = ?").run(a.id);
+    fs.rmSync(path.join(ctx.config.attachmentsDir, a.storage_path), { force: true });
+    n++;
+  }
+  return n;
+}
+
 export function deleteAttachment(ctx: Ctx, actor: Actor, id: string) {
   const { a, file } = requireAttachment(ctx, actor, id, "write");
   ctx.db.prepare("DELETE FROM attachments WHERE id = ?").run(a.id);

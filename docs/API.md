@@ -29,7 +29,8 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 ## Accounts and users
 | GET | `/me/account` | your account: username, `hasPassword`, linked `proxyUsername` |
 |---|---|---|
-| PUT | `/me/password` | `{ current?, password }` (`current` not needed if you have no password yet) |
+| PUT | `/me/password` | `{ current?, password }` (`current` not needed if you have no password yet). Signs out your other browser sessions |
+| POST | `/me/signout-everywhere` | Ends all your browser sessions and revokes all your API tokens. Returns `{ sessions, tokens }` |
 | POST | `/me/link` | signed in via Tinyauth: `{ username, password }` of an existing account; links this Tinyauth name to it and merges |
 | GET | `/users` | people you can share with `[{ id, username, displayName }]` |
 | GET | `/admin/users` | admins: all accounts |

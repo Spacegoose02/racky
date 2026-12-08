@@ -11,6 +11,7 @@ import { HttpError, newToken, now } from "../util.js";
 import { canWrite } from "./notebooks.js";
 import { noteHooks, rawNote, requireNote, updateNote } from "./notes.js";
 import { getUser } from "./users.js";
+import { liveHooks } from "./liveHooks.js";
 
 /**
  * Live editing: everyone with a note open edits the same Yjs document over a websocket, so two people typing at
@@ -25,7 +26,8 @@ const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;
 /** How long after typing stops the text is saved into the note (and the longest it waits while typing goes on). */
 export const liveTiming = { idleMs: 1500, maxMs: 8000 };
-const TICKET_TTL_MS = 12 * 60 * 60 * 1000;
+/** A ticket only has to last until the websocket opens; the editor asks for a new one on every reconnect. */
+const TICKET_TTL_MS = 60 * 1000;
 
 // ---- Tickets: a websocket can't send an Authorization header, so the editor asks for a ticket first ----
 
@@ -183,6 +185,8 @@ function onMessage(room: Room, c: Conn, data: Uint8Array) {
     syncProtocol.readSyncMessage(dec, enc, room.doc, c);
     if (encoding.length(enc) > 1) send(c, encoding.toUint8Array(enc));
   } else if (type === MSG_AWARENESS) {
+    // Viewers see who is here, but don't announce themselves (or anyone else) to the room.
+    if (!c.canWrite) return;
     awarenessProtocol.applyAwarenessUpdate(room.awareness, decoding.readVarUint8Array(dec), c);
   }
 }
@@ -268,6 +272,19 @@ export function attachLive(ctx: Ctx, server: Pick<Server, "on">) {
     },
   };
 }
+
+/**
+ * Drop a user's live connections (to one note, or all of them), e.g. after a share is removed or their role
+ * changes, or their account is disabled. The editor reconnects with a fresh ticket, which checks access again.
+ */
+export function closeUserConnections(userId: string, noteId?: string) {
+  for (const room of rooms.values()) {
+    if (noteId && room.noteId !== noteId) continue;
+    for (const c of room.conns) if (c.actor.user.id === userId) c.ws.close(4003, "access changed");
+  }
+  for (const [k, t] of tickets) if (t.userId === userId && (!noteId || t.noteId === noteId)) tickets.delete(k);
+}
+liveHooks.closeUser = closeUserConnections;
 
 /** Save every open document now (shutdown). */
 export function flushLive() {

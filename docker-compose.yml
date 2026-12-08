@@ -8,8 +8,11 @@ services:
     restart: unless-stopped
     environment:
       RACKY_ADMIN_USER: "admin"
-      RACKY_ADMIN_PASSWORD: "change-me"     # built-in sign-in; remove to rely on Tinyauth only
+      # Built-in sign-in: set a long password of your own before the first start (Racky refuses "change-me").
+      # Leave empty to rely on Tinyauth only.
+      RACKY_ADMIN_PASSWORD: ""
       RACKY_TRUST_PROXY_HEADERS: "false"    # "true" behind Nginx Proxy Manager + Tinyauth
+      RACKY_PROXY_SECRET: ""                # with Tinyauth: a long random string that NPM also sends (docs/deploy-unraid.md)
       RACKY_PUBLIC_URL: ""                  # e.g. https://notes.sgiu.net
       RACKY_BACKUP_INTERVAL_HOURS: "24"
       RACKY_BACKUP_KEEP: "14"

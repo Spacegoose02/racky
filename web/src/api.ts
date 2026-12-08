@@ -254,6 +254,7 @@ const net = {
 
   account: () => request<Account>("GET", "/me/account"),
   changePassword: (password: string, current?: string) => request<void>("PUT", "/me/password", { password, current }),
+  signOutEverywhere: () => request<{ sessions: number; tokens: number }>("POST", "/me/signout-everywhere"),
   linkTinyauth: (username: string, password: string) => request<Account>("POST", "/me/link", { username, password }),
   people: () => request<{ users: Person[] }>("GET", "/users").then((r) => r.users),
   adminUsers: () => request<{ users: Account[] }>("GET", "/admin/users").then((r) => r.users),

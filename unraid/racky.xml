@@ -16,14 +16,16 @@
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
   <Icon>https://git.sgiu.net/underwood02/racky/raw/branch/main/web/public/racky.png</Icon>
   <Config Name="Web port" Target="8080" Default="8095" Mode="tcp" Description="Port for the web app" Type="Port" Display="always" Required="true" Mask="false">8095</Config>
-  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/racky" Mode="rw" Description="Database, attachments and backups" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/racky</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/racky" Mode="rw" Description="Database, attachments, backups and secret.key (back them up together)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/racky</Config>
   <Config Name="Admin user" Target="RACKY_ADMIN_USER" Default="admin" Mode="" Description="Username for the built-in sign-in" Type="Variable" Display="always" Required="false" Mask="false">admin</Config>
   <Config Name="Admin password" Target="RACKY_ADMIN_PASSWORD" Default="" Mode="" Description="Turns on the built-in sign-in. Leave empty if you only use Tinyauth." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Trust Tinyauth headers" Target="RACKY_TRUST_PROXY_HEADERS" Default="false" Mode="" Description="true only when Racky is reached through Nginx Proxy Manager + Tinyauth" Type="Variable" Display="always" Required="false" Mask="false">false</Config>
+  <Config Name="Proxy secret" Target="RACKY_PROXY_SECRET" Default="" Mode="" Description="With Tinyauth: a long random string. Nginx Proxy Manager sends it with proxy_set_header X-Racky-Proxy-Secret &quot;...&quot;; (and proxy_set_header Remote-User from the auth response, overwriting what a client sends). Only requests carrying it may say who is signed in, so the port stays usable for password sign-in." Type="Variable" Display="always" Required="false" Mask="true"></Config>
   <Config Name="Public URL" Target="RACKY_PUBLIC_URL" Default="" Mode="" Description="e.g. https://notes.sgiu.net" Type="Variable" Display="always" Required="false" Mask="false"></Config>
   <Config Name="Upload limit (bytes)" Target="RACKY_MAX_UPLOAD_BYTES" Default="1073741824" Mode="" Description="1 GB by default" Type="Variable" Display="advanced" Required="false" Mask="false">1073741824</Config>
   <Config Name="Backup every (hours)" Target="RACKY_BACKUP_INTERVAL_HOURS" Default="24" Mode="" Description="0 turns backups off" Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
   <Config Name="Backups to keep" Target="RACKY_BACKUP_KEEP" Default="14" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">14</Config>
+  <Config Name="Allowed private hosts" Target="RACKY_ALLOW_PRIVATE_URLS" Default="" Mode="" Description="Comma-separated hostnames on your network that repo sources and Raccboard may reach (e.g. a LAN Forgejo)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
 </Container>

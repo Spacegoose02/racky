@@ -132,3 +132,28 @@ describe("live editing", () => {
     expect(await status(`${base}/api/live/${n.id}?ticket=${ok}`)).toBe(101);
   });
 });
+
+describe("live editing access changes", () => {
+  it("drops a member's connection when they are removed, and ignores viewers' presence", async () => {
+    const { nb, n } = await note();
+    const bobId = (await t.call("GET", "/api/me", { token: bob })).body.user.id;
+    await t.call("PUT", `/api/notebooks/${nb.id}/members/${bobId}`, { token: alice, body: { role: "viewer" } });
+    const a = await open(alice, n.id);
+    const b = await open(bob, n.id);
+    expect(b.canWrite).toBe(false);
+    // A viewer's awareness (cursor, name) isn't passed on to others.
+    b.p.awareness.setLocalStateField("user", { name: "bob" });
+    a.p.awareness.setLocalStateField("user", { name: "alice" });
+    await wait(() => b.p.awareness.getStates().size >= 2);
+    await new Promise((r) => setTimeout(r, 100));
+    expect([...a.p.awareness.getStates().values()].some((s) => s.user?.name === "bob")).toBe(false);
+
+    let closed = false;
+    b.p.on("connection-close", () => { closed = true; });
+    await t.call("DELETE", `/api/notebooks/${nb.id}/members/${bobId}`, { token: alice });
+    await wait(() => closed);
+    // Reconnecting with the old ticket fails: access is checked again.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(b.p.synced).toBe(false);
+  });
+});

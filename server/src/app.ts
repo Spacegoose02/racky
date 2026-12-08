@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { Ctx } from "./services/context.js";
-import { identify, requireActor, type Env } from "./auth.js";
+import { clientIp, identify, requireActor, type Env } from "./auth.js";
 import { HttpError, badRequest } from "./util.js";
 import { publicUser } from "./services/users.js";
 import { createToken, listTokens, revokeToken } from "./services/tokens.js";
@@ -41,6 +41,8 @@ import * as ASK from "./services/ask.js";
 import * as LIVE from "./services/live.js";
 import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
+import { encryptStoredSecrets } from "./secrets.js";
+import { readCapped } from "./net.js";
 
 export { VERSION };
 
@@ -61,6 +63,10 @@ const qBool = (v: string | undefined) => (v === undefined ? undefined : v === "t
 export function createApp(ctx: Ctx) {
   const app = new Hono<Env>();
   ACC.bootstrapAdmin(ctx);
+  encryptStoredSecrets(ctx); // secrets saved before encryption existed
+  // Uploads no note ever claimed, once a day.
+  A.cleanupUnattached(ctx);
+  setInterval(() => A.cleanupUnattached(ctx), 86400_000).unref();
   LK.backfillLinks(ctx);
   LK.backfillProps(ctx);
   // Read text out of attachments that don't have it yet (new install, or tools added since).
@@ -116,21 +122,33 @@ export function createApp(ctx: Ctx) {
 
   // ---- Built-in sign-in (only when RACKY_ADMIN_PASSWORD is set) ----
   app.get("/api/auth", (c) => c.json({ passwordLogin: ACC.anyPasswords(ctx), proxyLogin: ctx.config.trustProxyHeaders }));
+  // Wrong passwords: 5 from one IP = a 1 minute pause; 10 for one username (from anywhere) = 15 minutes.
   const failures = new Map<string, { n: number; until: number }>();
+  const LIMITS = { ip: { max: 5, ms: 60_000 }, user: { max: 10, ms: 15 * 60_000 } };
+  const locked = (key: string) => (failures.get(key)?.until ?? 0) > Date.now();
+  const fail = (key: string, lim: { max: number; ms: number }) => {
+    const prev = failures.get(key);
+    const n = (prev && prev.until && prev.until <= Date.now() ? 0 : prev?.n ?? 0) + 1; // a served lockout starts over
+    failures.delete(key); // re-insert, so the Map stays oldest first
+    failures.set(key, { n, until: n >= lim.max ? Date.now() + lim.ms : 0 });
+    while (failures.size > 10_000) failures.delete(failures.keys().next().value!);
+  };
   const passwordLogin = async (c: Context<Env>) => {
     if (!ACC.anyPasswords(ctx)) throw new HttpError(404, "not_found", "no accounts have passwords yet");
-    const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "local";
-    const f = failures.get(ip);
-    if (f && f.until > Date.now()) throw new HttpError(429, "slow_down", "too many attempts, wait a minute");
+    const ip = clientIp(ctx, c);
+    if (locked(`ip:${ip}`)) throw new HttpError(429, "slow_down", "too many attempts, wait a minute");
     const body = await json(c.req.raw, z.object({ username: z.string().max(200), password: z.string().max(500), device: z.string().max(100).optional() }));
+    const userKey = `user:${body.username.trim().toLowerCase()}`;
+    if (locked(userKey)) throw new HttpError(429, "slow_down", "too many wrong passwords for this account, try again in 15 minutes");
     const user = ACC.checkPassword(ctx, body.username, body.password);
     if (!user) {
       AU.audit(ctx, null, { action: "signin.failed", summary: body.username.slice(0, 100), ip });
-      const n = (f?.n ?? 0) + 1;
-      failures.set(ip, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
+      fail(`ip:${ip}`, LIMITS.ip);
+      fail(userKey, LIMITS.user);
       throw new HttpError(401, "unauthorized", "wrong username or password");
     }
-    failures.delete(ip);
+    failures.delete(`ip:${ip}`);
+    failures.delete(userKey);
     AU.audit(ctx, { user, scope: "write", via: "session" }, { action: body.device ? "signin.app" : "signin", targetType: "user", targetId: user.id, summary: body.device ?? null, ip });
     return { user, device: body.device };
   };
@@ -201,7 +219,8 @@ export function createApp(ctx: Ctx) {
     }
     const { a, file } = got;
     if (!fs.existsSync(file)) throw new HttpError(410, "gone", "file missing on disk");
-    const inline = /^(image|video|audio)\//.test(a.mime) || a.mime === "application/pdf";
+    // Only types a browser can't run script from are shown inline; everything else (SVG, HTML, ...) downloads.
+    const inline = INLINE_TYPES.has(a.mime.toLowerCase()) || /^(video|audio)\//i.test(a.mime);
     const headers: Record<string, string> = {
       "Content-Type": a.mime,
       "Content-Disposition": `${inline && c.req.query("download") === undefined ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(a.filename)}`,
@@ -209,6 +228,8 @@ export function createApp(ctx: Ctx) {
       "Cache-Control": "private, max-age=3600",
       ETag: `"${a.sha256}"`,
       "X-Content-Type-Options": "nosniff",
+      // Chrome's PDF viewer refuses sandboxed documents, so PDFs (and only PDFs) go without "sandbox".
+      "Content-Security-Policy": `default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'${a.mime.toLowerCase() === "application/pdf" ? "" : "; sandbox"}`,
     };
     const range = c.req.header("range")?.match(/^bytes=(\d*)-(\d*)$/);
     if (range && (range[1] || range[2])) {
@@ -227,6 +248,15 @@ export function createApp(ctx: Ctx) {
   // ---- Everything below needs a signed-in user or API token ----
   const api = new Hono<Env>();
   api.use("*", requireActor);
+  // Read-only tokens can only read: a second line of defence behind each function's own check. The few POSTs
+  // that only read (asking a question, opening a live view) are allowed.
+  const READ_ONLY_POSTS = [/^\/api\/ask$/, /^\/api\/ask\/sources$/, /^\/api\/notes\/[^/]+\/live$/];
+  api.use("*", async (c, next) => {
+    const m = c.req.method;
+    if (c.get("actor")?.scope === "read" && m !== "GET" && m !== "HEAD" && m !== "OPTIONS" && !(m === "POST" && READ_ONLY_POSTS.some((r) => r.test(c.req.path))))
+      throw new HttpError(403, "forbidden", "token is read-only");
+    await next();
+  });
   // Audit every successful change made through the API (and the apps' sync, which uses it).
   const QUIET = new Set(["notification.read", "me.pref.set", "me.pref.update"]);
   api.use("*", async (c, next) => {
@@ -248,7 +278,7 @@ export function createApp(ctx: Ctx) {
         if (typeof obj?.notebookId === "string") notebookId = obj.notebookId;
       }
     } catch { /* not JSON */ }
-    AU.audit(ctx, actor(c), { action: what.action, targetType: what.targetType, targetId, notebookId, summary, ip: c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? null });
+    AU.audit(ctx, actor(c), { action: what.action, targetType: what.targetType, targetId, notebookId, summary, ip: clientIp(ctx, c) });
   });
   const actor = (c: { get: (k: "actor") => unknown }) => c.get("actor") as NonNullable<Env["Variables"]["actor"]>;
 
@@ -257,8 +287,13 @@ export function createApp(ctx: Ctx) {
   // Your account: password, Tinyauth link, people you can share with.
   api.get("/me/account", (c) => c.json(ACC.accountView(actor(c).user)));
   api.put("/me/password", async (c) => {
-    ACC.changeOwnPassword(ctx, actor(c), await json(c.req.raw, ACC.PasswordChange));
+    ACC.changeOwnPassword(ctx, actor(c), await json(c.req.raw, ACC.PasswordChange), c.get("sessionToken"));
     return c.body(null, 204);
+  });
+  api.post("/me/signout-everywhere", (c) => {
+    const r = ACC.signOutEverywhere(ctx, actor(c));
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json(r);
   });
   api.post("/me/link", async (c) => {
     if (actor(c).via !== "proxy") throw new HttpError(400, "bad_request", "open Racky through Tinyauth to link that sign-in");
@@ -345,7 +380,9 @@ export function createApp(ctx: Ctx) {
   });
   api.patch("/notes/:id/props", async (c) => c.json(DB.patchNoteProps(ctx, actor(c), c.req.param("id"), await json(c.req.raw, DB.PropsPatch))));
   api.get("/notebooks/:id/site", (c) => c.json(SITE.getSite(ctx, actor(c), c.req.param("id"))));
-  api.patch("/notebooks/:id/site", async (c) => c.json(SITE.updateSite(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.SiteUpdate))));
+  api.patch("/notebooks/:id/site", async (c) =>
+    c.json(SITE.updateSite(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.SiteUpdate), [c.req.header("host"), c.req.header("x-forwarded-host")?.split(",")[0]])),
+  );
   api.post("/notebooks/:id/versions", async (c) =>
     c.json(SITE.publishVersion(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SITE.VersionCreate)), 201),
   );
@@ -360,10 +397,11 @@ export function createApp(ctx: Ctx) {
   });
   api.post("/notebooks/:id/import", async (c) => {
     const filename = c.req.query("filename") ?? "import.zip";
-    const len = Number(c.req.header("content-length") ?? 0);
-    if (len > ctx.config.maxUploadBytes) throw new HttpError(413, "too_large", `max upload is ${ctx.config.maxUploadBytes} bytes`);
-    const data = new Uint8Array(await c.req.arrayBuffer());
-    if (data.byteLength > ctx.config.maxUploadBytes) throw new HttpError(413, "too_large", `max upload is ${ctx.config.maxUploadBytes} bytes`);
+    // Imports are unpacked in memory, so they have their own, smaller limit (RACKY_MAX_IMPORT_BYTES).
+    const max = ctx.config.maxImportBytes;
+    const tooBig = () => new HttpError(413, "too_large", `max import is ${max} bytes`);
+    if (Number(c.req.header("content-length") ?? 0) > max) throw tooBig();
+    const data = await readCapped(c.req.raw.body, max, tooBig);
     return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data));
   });
 
@@ -392,7 +430,8 @@ export function createApp(ctx: Ctx) {
   });
 
   // Raccboard (kanban) integration
-  const origin = (c: Context<Env>) => new URL(c.req.url).origin;
+  // Links written into Raccboard cards: RACKY_PUBLIC_URL when set (the request's Host header can be anything).
+  const origin = (c: Context<Env>) => ctx.config.publicUrl ?? new URL(c.req.url).origin;
   api.get("/raccboard", (c) => c.json(RB.status(ctx, actor(c))));
   api.put("/raccboard", async (c) => c.json(await RB.connect(ctx, actor(c), await json(c.req.raw, RB.ConnectInput))));
   api.delete("/raccboard", (c) => {
@@ -683,6 +722,25 @@ export function createApp(ctx: Ctx) {
   app.all("/api/*", (c) => c.json({ error: "not_found", message: "no such endpoint" }, 404));
 
   // ---- Web app ----
+  // Browser hardening for the app's pages and files (the API answers JSON and sets its own headers).
+  // frame-src lists the sites notes can embed (blocks.ts); everything else is same-origin.
+  const CSP = [
+    "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data: https:",
+    "media-src 'self' blob: https:", "font-src 'self' data:", "connect-src 'self' ws: wss:",
+    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com https://open.spotify.com https://www.figma.com",
+    "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
+  ].join("; ");
+  app.use("*", async (c, next) => {
+    await next();
+    const p = c.req.path;
+    if (p.startsWith("/api/") || p === "/mcp") return;
+    const h = c.res.headers;
+    if (!h.has("Content-Security-Policy")) h.set("Content-Security-Policy", CSP);
+    h.set("X-Frame-Options", "DENY");
+    h.set("X-Content-Type-Options", "nosniff");
+    h.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (ctx.config.secureCookies) h.set("Strict-Transport-Security", "max-age=31536000");
+  });
   const webDir = ctx.config.webDir;
   if (webDir && fs.existsSync(path.join(webDir, "index.html"))) {
     const index = fs.readFileSync(path.join(webDir, "index.html"), "utf8");
@@ -700,7 +758,7 @@ export function createApp(ctx: Ctx) {
       // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>.
       // On a doc-site domain the page is told which notebook it is, so "/" is that site's home.
       const site = siteHost(c);
-      const html = site ? index.replace("<head>", `<head><script>window.__RACKY_SITE__=${JSON.stringify(site)}</script>`) : index;
+      const html = site ? index.replace("<head>", `<head><meta name="racky-site" content="${escapeAttr(site)}">`) : index;
       return c.html(html, 200, { "Cache-Control": "no-cache" });
     });
   } else {
@@ -714,6 +772,9 @@ export function createApp(ctx: Ctx) {
 
   return app;
 }
+
+/** Attachment types shown in the browser (plus video/* and audio/*); everything else downloads. */
+const INLINE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf"]);
 
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -734,3 +795,5 @@ const MIME: Record<string, string> = {
 function sourceOf(h: string | undefined): N.Source {
   return (["web", "sync", "mcp", "import"] as const).find((s) => s === h) ?? "api";
 }
+
+const escapeAttr = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);

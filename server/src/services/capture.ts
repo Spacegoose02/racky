@@ -8,6 +8,7 @@ import { saveAttachment } from "./attachments.js";
 import { frontMatter } from "./markdown.js";
 import { htmlToMarkdown } from "./onenoteHtml.js";
 import { getUser } from "./users.js";
+import { SECRET_SETTINGS, reveal, seal } from "../secrets.js";
 
 /**
  * Capture: getting things into Racky from outside it.
@@ -333,11 +334,17 @@ export async function receiveEmail(ctx: Ctx, token: string, req: Request) {
  * Any OpenAI-compatible speech-to-text endpoint: OpenAI itself, Groq, or a local server such as
  * Speaches / faster-whisper-server / LocalAI. Admins set it in Settings; env vars are the fallback.
  */
-export const setting = (ctx: Ctx, key: string) =>
-  (ctx.db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
+/** An admin setting. API keys (SECRET_SETTINGS) are stored encrypted and come back decrypted. */
+export const setting = (ctx: Ctx, key: string) => {
+  const v = (ctx.db.prepare("SELECT value FROM app_settings WHERE key = ?").get(key) as { value: string } | undefined)?.value ?? null;
+  return SECRET_SETTINGS.has(key) ? reveal(ctx, v) : v;
+};
 export function putSetting(ctx: Ctx, key: string, value: string | null) {
   if (value === null || value === "") ctx.db.prepare("DELETE FROM app_settings WHERE key = ?").run(key);
-  else ctx.db.prepare("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  else
+    ctx.db
+      .prepare("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(key, SECRET_SETTINGS.has(key) ? seal(ctx, value) : value);
 }
 
 export function transcriptionConfig(ctx: Ctx) {

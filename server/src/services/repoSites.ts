@@ -6,6 +6,8 @@ import { HttpError, badRequest, forbidden, newId, notFound, now } from "../util.
 import { createNotebook, listNotebooks, type NotebookRow } from "./notebooks.js";
 import { createNote, updateNote, type NoteRow } from "./notes.js";
 import { client, createSource, parseRepoUrl, slugForPath, syncSource, type RepoInfo } from "./sources.js";
+import { checkUrlShape, safeFetch } from "../net.js";
+import { reveal, seal } from "../secrets.js";
 import { prettyName } from "./markdown.js";
 
 /**
@@ -300,9 +302,10 @@ type ListedRepo = { fullName: string; url: string; fork: boolean; archived: bool
 
 /** Every repo the account shows (forks and archived ones flagged). */
 export async function accountRepos(ctx: Ctx, w: Pick<WatchRow, "kind" | "base_url" | "account" | "token">): Promise<ListedRepo[]> {
-  const f = ctx.fetch ?? fetch;
+  const f = (url: string, init: RequestInit) => safeFetch(ctx, url, init);
   const headers: Record<string, string> = { "User-Agent": "Racky", Accept: w.kind === "github" ? "application/vnd.github+json" : "application/json" };
-  if (w.token) headers.Authorization = w.kind === "github" ? `Bearer ${w.token}` : `token ${w.token}`;
+  const token = reveal(ctx, w.token);
+  if (token) headers.Authorization = w.kind === "github" ? `Bearer ${token}` : `token ${token}`;
   const acct = encodeURIComponent(w.account);
   const pages = w.kind === "github"
     ? [(p: number) => `https://api.github.com/users/${acct}/repos?per_page=100&type=owner&page=${p}`]
@@ -327,6 +330,7 @@ const usable = (r: ListedRepo) => !r.fork && !r.archived && !r.mirror;
 
 export async function createWatch(ctx: Ctx, actor: Actor, input: z.infer<typeof WatchInput>) {
   if (actor.scope === "read") throw forbidden("token is read-only");
+  checkUrlShape(ctx, input.url);
   const { kind, baseUrl, account } = parseAccountUrl(input.url);
   const dup = ctx.db.prepare("SELECT 1 FROM source_watches WHERE owner_id = ? AND base_url = ? AND lower(account) = lower(?)").get(actor.user.id, baseUrl, account);
   if (dup) throw new HttpError(409, "conflict", `already watching ${account}`);
@@ -337,7 +341,7 @@ export async function createWatch(ctx: Ctx, actor: Actor, input: z.infer<typeof 
   const id = newId();
   ctx.db
     .prepare(`INSERT INTO source_watches (id, owner_id, kind, base_url, account, token, visibility, seen, interval_hours, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`)
-    .run(id, actor.user.id, kind, baseUrl, account, input.token || null, input.visibility ?? "private", JSON.stringify(seen), 6, now());
+    .run(id, actor.user.id, kind, baseUrl, account, seal(ctx, input.token || null), input.visibility ?? "private", JSON.stringify(seen), 6, now());
   const result = await checkWatch(ctx, actor, id, repos);
   return { watch: watchView(rawWatch(ctx, id)!), added: result.added };
 }

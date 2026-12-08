@@ -40,6 +40,7 @@ command -v docker >/dev/null || die "Docker isn't running. Enable it under Setti
 mkdir -p "$APPDATA"
 if [ ! -f "$ENV_FILE" ]; then
   PASSWORD="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 || true)"
+  PROXY_SECRET="$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40 || true)"
   cat >"$ENV_FILE" <<CONF
 # Racky settings. Edit, then re-run the installer (or restart the container).
 # Simple sign-in (user + password). Remove the password once Tinyauth is set up, if you like.
@@ -47,6 +48,10 @@ RACKY_ADMIN_USER=admin
 RACKY_ADMIN_PASSWORD=$PASSWORD
 # Behind Nginx Proxy Manager + Tinyauth: set to true (see docs/deploy-unraid.md).
 RACKY_TRUST_PROXY_HEADERS=false
+# With Tinyauth, NPM must send this with every request, in the proxy host's Advanced config:
+#   proxy_set_header X-Racky-Proxy-Secret "<this value>";
+# and proxy_set_header Remote-User (etc.) from the auth response, which overwrites what a client sends.
+RACKY_PROXY_SECRET=$PROXY_SECRET
 # Public address, e.g. https://notes.sgiu.net
 RACKY_PUBLIC_URL=
 # Daily database backups into $APPDATA/backups, keep 14.
@@ -107,6 +112,8 @@ write_template() {
     case "$key" in
       RACKY_ADMIN_PASSWORD) mask=true; desc="Built-in sign-in password. Empty turns it off." ;;
       RACKY_TRUST_PROXY_HEADERS) desc="true only behind Nginx Proxy Manager + Tinyauth" ;;
+      RACKY_PROXY_SECRET) mask=true; desc="NPM sends it as X-Racky-Proxy-Secret; only then are Tinyauth headers trusted" ;;
+      RACKY_SECRET_KEY) mask=true; desc="Key for stored tokens; unset = secret.key in the data folder (back it up)" ;;
       RACKY_PUBLIC_URL) desc="e.g. https://notes.sgiu.net" ;;
     esac
     vars+="  <Config Name=\"$(xml "$key")\" Target=\"$(xml "$key")\" Default=\"\" Mode=\"\" Description=\"$(xml "$desc")\" Type=\"Variable\" Display=\"always\" Required=\"false\" Mask=\"$mask\">$(xml "$val")</Config>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, timeAgo, type Account } from "../api";
+import { api, signOutDevice, timeAgo, type Account } from "../api";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
 
@@ -28,6 +28,16 @@ export function YourAccount() {
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   };
 
+  const signOutAll = async () => {
+    if (!confirm("Sign out every browser and revoke all your API tokens, including this device's?")) return;
+    setBusy(true);
+    try {
+      await api.signOutEverywhere();
+      await signOutDevice().catch(() => {});
+      location.reload();
+    } catch (e) { toast((e as Error).message); setBusy(false); }
+  };
+
   const link = async () => {
     setBusy(true);
     try {
@@ -52,6 +62,12 @@ export function YourAccount() {
       </div>
       {!acct.hasPassword && <p className="muted small">With a password you can also sign in without Tinyauth, for example in the apps.</p>}
       <div className="row"><span className="grow" /><button className="btn primary" disabled={busy || pw.length < 8 || (acct.hasPassword && !current)} onClick={savePw}>Save password</button></div>
+      <p className="muted small">Changing your password signs out your other browsers.</p>
+
+      <h3 className="small" style={{ marginTop: 16 }}>Sign out everywhere</h3>
+      <p className="muted small">Lost a phone, or signed in somewhere you shouldn't have? This ends every browser session and revokes all
+        your API tokens (apps, agents, scripts), including this device's. You'll need to sign in again and make new tokens.</p>
+      <div className="row"><span className="grow" /><button className="btn danger" disabled={busy} onClick={signOutAll}>Sign out everywhere</button></div>
 
       {via === "proxy" && (
         <>

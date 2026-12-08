@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, offlineEnabled, startOfflineSync, type Notebook, type User } from "./api";
 import { offlineStatus, type OfflineStatus } from "./offline";
+import { siteDomainSlug } from "./util";
 
 interface Store {
   me: User | null;
@@ -54,7 +55,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // A doc-site domain (docs.example.com) is anonymous and only serves public pages.
-  useEffect(() => { if (!window.__RACKY_SITE__) refresh(); else setStatus("signed-out"); }, [refresh]);
+  useEffect(() => { if (!siteDomainSlug()) refresh(); else setStatus("signed-out"); }, [refresh]);
 
   // Apps: keep the offline copy in sync once signed in, and refresh lists after each sync.
   useEffect(() => {

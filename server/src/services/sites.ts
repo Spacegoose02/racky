@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Actor, Ctx } from "./context.js";
-import { HttpError, badRequest, newId, notFound, now } from "../util.js";
+import { isIP } from "node:net";
+import { HttpError, badRequest, forbidden, newId, notFound, now } from "../util.js";
 import { requireNotebook, roleFor, type NotebookRow } from "./notebooks.js";
 import type { NoteRow } from "./notes.js";
 import { describe, isPublic } from "./publicPages.js";
@@ -97,7 +98,8 @@ export function getSite(ctx: Ctx, actor: Actor, nbRef: string) {
   return { site: siteView(siteRow(ctx, nb.id)), versions: listVersionRows(ctx, nb.id).map(versionView) };
 }
 
-export function updateSite(ctx: Ctx, actor: Actor, nbRef: string, patch: z.infer<typeof SiteUpdate>) {
+/** `ownHosts`: the Host (and X-Forwarded-Host) the request came in on, which a site can't take over. */
+export function updateSite(ctx: Ctx, actor: Actor, nbRef: string, patch: z.infer<typeof SiteUpdate>, ownHosts: (string | undefined)[] = []) {
   const { nb } = requireNotebook(ctx, actor, nbRef, "owner");
   const cur = siteView(siteRow(ctx, nb.id));
   const next = { ...cur };
@@ -107,8 +109,13 @@ export function updateSite(ctx: Ctx, actor: Actor, nbRef: string, patch: z.infer
   if (patch.footer !== undefined) next.footer = patch.footer || null;
   if (patch.domain !== undefined) {
     const d = patch.domain ? patch.domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/\.$/, "") : null;
+    // A domain takes over every request for that host, so only admins can set or change one (owners may remove it).
+    if (d && d !== cur.domain && (!actor.user.is_admin || actor.scope === "read")) throw forbidden("only an admin can set a site's domain");
+    if (d && (isIP(d.replace(/^\[|\]$/g, "")) || /^localhost$|\.localhost$/.test(d)))
+      throw badRequest("use a domain name, not an IP address or localhost");
     if (d && !DOMAIN.test(d)) throw badRequest("domain should look like docs.example.com");
-    if (d && ctx.config.publicUrl && d === new URL(ctx.config.publicUrl).hostname.toLowerCase())
+    const own = [ctx.config.publicUrl && new URL(ctx.config.publicUrl).hostname, ...ownHosts.map((h) => h?.trim().replace(/:\d+$/, ""))];
+    if (d && own.some((h) => h && h.toLowerCase().replace(/\.$/, "") === d))
       throw badRequest("that is Racky's own address; pick a separate one for the site");
     if (d) {
       const taken = ctx.db.prepare("SELECT notebook_id FROM notebook_sites WHERE domain = ? AND notebook_id != ?").get(d, nb.id);

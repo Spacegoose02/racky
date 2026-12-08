@@ -7,7 +7,8 @@ import { stopAllBots, telegramTiming } from "../src/services/bots.js";
 
 let t: ReturnType<typeof setup>;
 let tok: string;
-beforeEach(() => { t = setup({ RACKY_PUBLIC_URL: "https://notes.example.com" }); tok = t.tokenFor("alice"); });
+// The fake chat and Discord servers run on 127.0.0.1, which only an allow-listed host may reach.
+beforeEach(() => { t = setup({ RACKY_PUBLIC_URL: "https://notes.example.com", RACKY_ALLOW_PRIVATE_URLS: "127.0.0.1" }); tok = t.tokenFor("alice"); });
 afterEach(() => { stopAllBots(); t.cleanup(); });
 
 const note = async (id: string) => (await t.call("GET", `/api/notes/${id}`, { token: tok })).body;
@@ -71,6 +72,23 @@ describe("chat webhook (Dendrop and others)", () => {
     expect(n2.content.startsWith("a self-watering planter")).toBe(true);
     const ideas = (await t.call("GET", "/api/notebooks/ideas", { token: tok })).body;
     expect(n2.notebookId).toBe(ideas.id ?? ideas.notebook?.id);
+  });
+
+  it("won't fetch files from private addresses unless they are allowed", async () => {
+    const t2 = setup();
+    try {
+      const k = t2.tokenFor("alice");
+      const files = await fake(() => ({ bytes: Buffer.from("SECRET") }));
+      const h = (await t2.call("POST", "/api/capture/chat", { token: k, body: {} })).body;
+      const r = await t2.call("POST", h.path, { body: { text: "look", attachments: [{ url: `${files.url}/admin` }, { url: "http://169.254.169.254/latest/meta-data" }] } });
+      expect(r.status).toBe(201);
+      expect(files.calls).toHaveLength(0);
+      const n = (await t2.call("GET", `/api/notes/${r.body.id}`, { token: k })).body;
+      expect(n.content).not.toContain("/api/attachments/");
+      await files.close();
+    } finally {
+      t2.cleanup();
+    }
   });
 
   it("takes Mattermost-style forms and plain text, refuses bad tokens and empty messages", async () => {
@@ -186,6 +204,15 @@ describe("Discord", () => {
       const user = { id: "555", username: "al" };
       expect((await send({ type: 1 })).body).toEqual({ type: 1 });
       expect((await send({ type: 1 }, generateKeyPairSync("ed25519").privateKey)).status).toBe(401);
+      // A correctly signed request replayed ten minutes later is refused.
+      const old = String(Math.floor(Date.now() / 1000) - 600);
+      const oldBody = JSON.stringify({ type: 1 });
+      const oldSig = sign(null, Buffer.from(old + oldBody), privateKey).toString("hex");
+      expect((await t.call("POST", h.path, { raw: oldBody, headers: { "content-type": "application/json", "x-signature-ed25519": oldSig, "x-signature-timestamp": old } })).status).toBe(401);
+      // The bot token is stored encrypted.
+      const stored = (t.ctx.db.prepare("SELECT config FROM capture_hooks WHERE id = ?").get(h.id) as { config: string }).config;
+      expect(stored).not.toContain("x".repeat(70));
+      expect(JSON.parse(stored).botToken).toMatch(/^enc:v1:/);
       const cmd = (name: string, options: object[] = [], extra: object = {}) => send({ type: 2, token: "itok", application_id: appId, member: { user }, data: { name, type: 1, options, ...extra } });
 
       expect((await cmd("note", [{ name: "text", value: "hi" }])).body.data.content).toMatch(/Link your account first/);

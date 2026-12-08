@@ -61,6 +61,10 @@ Everything Racky stores is in `/mnt/user/appdata/racky`:
 
 - Racky snapshots the database every 24 h into `backups/` and keeps 14.
 - Back up the whole `appdata/racky` folder (Appdata Backup plugin) to also get attachments.
+- That folder also holds `secret.key`, the key Racky encrypts stored tokens and API keys with
+  (repo, Raccboard and bot tokens, AI and transcription keys, OneNote sign-ins). Keep it with
+  the database: a restored database without its `secret.key` can't use those secrets, and
+  people would have to enter them again. (Or set the key yourself with `RACKY_SECRET_KEY`.)
 - Restore: stop the container, copy a `backups/racky-*.db` over `racky.db`,
   delete `racky.db-wal` and `racky.db-shm`, start it again.
 
@@ -76,9 +80,25 @@ proxy_request_buffering off;
 
 Then add Tinyauth forward-auth the way the Tinyauth docs describe for NPM, pass its
 user headers to Racky with `proxy_set_header Remote-User ...` (and Email, Name) from the
-auth response, and set `RACKY_TRUST_PROXY_HEADERS=true` in `racky.env`. Setting the header
-from the auth response also overwrites any value a client sends, which is what makes trusting it safe.
-Once that's on, don't expose port 8080 to the internet directly.
+auth response, and set `RACKY_TRUST_PROXY_HEADERS=true` in `racky.env`. `proxy_set_header`
+must always set these headers (from the auth response), so it overwrites any `Remote-User` a
+client sends itself.
+
+Also give NPM a shared secret, so Racky can tell requests that really came through the proxy
+from ones sent straight to the Racky port. Make a long random string (`openssl rand -hex 32`),
+put it in `racky.env` as `RACKY_PROXY_SECRET=...`, and add this line to the proxy host's
+**Advanced** config:
+
+```nginx
+proxy_set_header X-Racky-Proxy-Secret "the-same-long-random-string";
+```
+
+With the secret set, Racky only believes `Remote-User` on requests that carry it. The Racky
+port can then stay reachable on your LAN for admin use: there you sign in with a password
+(or a token) as usual, and nobody can claim to be someone else by sending `Remote-User`.
+Without `RACKY_PROXY_SECRET` Racky logs a warning at startup and trusts the header from
+anyone, so then don't let anything but the proxy reach the Racky port.
+(`RACKY_PROXY_SECRET_HEADER` changes the header name.)
 
 **Paths that must skip the Tinyauth login** (TODO: confirm exact config):
 
@@ -93,8 +113,9 @@ Racky checks permissions on all of these itself.
 **Accounts and Tinyauth.** Racky has its own accounts (Settings > Users, for admins). The first admin
 comes from `RACKY_ADMIN_USER`/`RACKY_ADMIN_PASSWORD` in `racky.env` on first start; after that,
 change passwords in Racky. A Tinyauth sign-in opens the Racky account linked to that Tinyauth name,
-or the one with the same username, or the same email. Someone new gets an account automatically
-(set `RACKY_PROXY_CREATE_USERS=false` to refuse them until you add them). Admins can set each account's
+or the one with the same username, or (only with `RACKY_PROXY_SECRET` set) the same email.
+Someone new is refused until an admin adds them (set `RACKY_PROXY_CREATE_USERS=true` to make
+their account automatically). Admins can set each account's
 Tinyauth name and merge duplicate accounts; people signed in through Tinyauth can link to an existing
 account themselves, and anyone can set a password to sign in without Tinyauth (e.g. in the apps).
 

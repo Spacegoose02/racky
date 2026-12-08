@@ -88,6 +88,18 @@ docker compose up -d --build
 
 Then open `http://<your-server>:8080` and sign in as `admin`.
 
+Using Tinyauth single sign-on through Nginx Proxy Manager? Set `RACKY_TRUST_PROXY_HEADERS=true`
+and `RACKY_PROXY_SECRET` to a long random string, and add to the proxy host's Advanced config:
+
+```nginx
+proxy_set_header X-Racky-Proxy-Secret "the-same-long-random-string";
+```
+
+Racky then trusts the `Remote-User` header only on requests that carry the secret, so the Racky port
+can stay reachable for password sign-in. `proxy_set_header Remote-User` must set the header from
+Tinyauth's response, overwriting anything a client sends. Back up `secret.key` in the data folder
+with the database: it encrypts the tokens and API keys Racky stores.
+
 The [install guide](docs/guide/install.md) covers every option, including running from source
 and putting Racky behind a reverse proxy with HTTPS. [Deploying on Unraid](docs/deploy-unraid.md)
 goes into more detail. To see what Racky can do, add the example notebooks from

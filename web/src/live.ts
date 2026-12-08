@@ -83,8 +83,8 @@ export function useLive(opts: {
 
     const fallback = () => {
       if (stopped) return;
+      provider.current = null; // first, so the close below doesn't ask for a new ticket
       p?.destroy();
-      provider.current = null;
       text.current = null;
       setStatus("off");
       setPeople([]);
@@ -122,10 +122,19 @@ export function useLive(opts: {
         // Not back within 15 seconds: save the normal way instead.
         if (!giveUp) giveUp = setTimeout(() => { giveUp = undefined; if (p && !p.wsconnected) fallback(); }, 15_000);
       });
-      // A fresh ticket for the next reconnect (they expire, and access may have changed).
+      // Every reconnect uses a fresh ticket (they last a minute, and access may have changed): hold the
+      // provider's own retry, get a ticket, then connect again after the usual backoff.
       p.on("connection-close", () => {
-        if (stopped) return;
-        api.liveTicket(noteId).then((n) => { if (p) p.params = { ticket: n.ticket }; setCanWrite(n.canWrite); }).catch(() => fallback());
+        if (stopped || !p || provider.current !== p) return;
+        const me = p;
+        me.shouldConnect = false;
+        const wait = Math.min(2 ** me.wsUnsuccessfulReconnects * 100, 5000);
+        api.liveTicket(noteId).then((n) => {
+          if (stopped || provider.current !== me) return;
+          me.params = { ticket: n.ticket };
+          setCanWrite(n.canWrite);
+          setTimeout(() => { if (!stopped && provider.current === me) me.connect(); }, wait);
+        }).catch(() => fallback());
       });
       p.awareness.on("change", () => {
         const list: LivePerson[] = [];
