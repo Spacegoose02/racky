@@ -14,3 +14,5 @@ export function deviceName() {
   const os = /Android/i.test(ua) ? "Android" : /Windows/i.test(ua) ? "Windows" : /Mac OS/i.test(ua) ? "Mac" : /Linux/i.test(ua) ? "Linux" : "device";
   return `Racky app on ${os}`;
 }
+
+export { siteDomainSlug } from "./util";

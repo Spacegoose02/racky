@@ -1,24 +1,34 @@
+import { lazy, Suspense, type ComponentType } from "react";
 import { BrowserRouter, HashRouter, Route, Routes, useLocation } from "react-router-dom";
-import { isApp } from "./platform";
+import { isApp, siteDomainSlug } from "./platform";
 import { StoreProvider, useStore } from "./store";
-import { Layout } from "./components/Layout";
-import { StreamPage } from "./pages/StreamPage";
-import { NotePage } from "./pages/NotePage";
-import { AskPage } from "./pages/AskPage";
-import { SitesPage } from "./pages/SitesPage";
-import { SearchPage } from "./pages/SearchPage";
-import { SettingsPage } from "./pages/SettingsPage";
-import { SignIn } from "./pages/SignIn";
-import { PublicPage, siteDomainSlug } from "./pages/PublicPages";
-import { GoPage, KnowledgePage } from "./pages/KnowledgePage";
-import { DailyPage } from "./pages/DailyPage";
-import { InboxPage } from "./pages/InboxPage";
-import { GraphPage } from "./pages/GraphPage";
-import { SharePage } from "./pages/SharePage";
-import { ClipPage } from "./pages/ClipPage";
+
+// Every page is its own chunk: a public guide doesn't download the editor, settings or the
+// signed-in layout, and the signed-in app doesn't wait for pages it isn't showing.
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  return lazy(() => load().then((m) => ({ default: m[name] as ComponentType<any> }))); // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+const Layout = page(() => import("./components/Layout"), "Layout");
+const StreamPage = page(() => import("./pages/StreamPage"), "StreamPage");
+const NotePage = page(() => import("./pages/NotePage"), "NotePage");
+const AskPage = page(() => import("./pages/AskPage"), "AskPage");
+const SitesPage = page(() => import("./pages/SitesPage"), "SitesPage");
+const SearchPage = page(() => import("./pages/SearchPage"), "SearchPage");
+const SettingsPage = page(() => import("./pages/SettingsPage"), "SettingsPage");
+const SignIn = page(() => import("./pages/SignIn"), "SignIn");
+const PublicPage = page(() => import("./pages/PublicPages"), "PublicPage");
+const KnowledgePage = page(() => import("./pages/KnowledgePage"), "KnowledgePage");
+const GoPage = page(() => import("./pages/KnowledgePage"), "GoPage");
+const DailyPage = page(() => import("./pages/DailyPage"), "DailyPage");
+const InboxPage = page(() => import("./pages/InboxPage"), "InboxPage");
+const GraphPage = page(() => import("./pages/GraphPage"), "GraphPage");
+const SharePage = page(() => import("./pages/SharePage"), "SharePage");
+const ClipPage = page(() => import("./pages/ClipPage"), "ClipPage");
 
 const APP_PREFIXES = ["/", "/n/", "/nb/", "/search", "/settings", "/trash", "/kb", "/go", "/today", "/daily", "/inbox", "/graph", "/clip", "/ask", "/sites"];
 const isAppPath = (p: string) => p === "/" || APP_PREFIXES.slice(1).some((x) => p === x || p.startsWith(x.endsWith("/") ? x : x + "/"));
+
+const Splash = () => <div className="splash"><img src="/racky.png" alt="" /></div>;
 
 function Routed() {
   const { status, error } = useStore();
@@ -55,7 +65,7 @@ function Routed() {
       </Routes>
     );
   }
-  if (status === "loading") return <div className="splash"><img src="/racky.png" alt="" /></div>;
+  if (status === "loading") return <Splash />;
   if (status !== "ready") return <SignIn error={status === "error" ? error : null} />;
 
   return (
@@ -88,7 +98,9 @@ export default function App() {
   return (
     <Router>
       <StoreProvider>
-        <Routed />
+        <Suspense fallback={<Splash />}>
+          <Routed />
+        </Suspense>
       </StoreProvider>
     </Router>
   );

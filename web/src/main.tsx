@@ -8,6 +8,7 @@ import { applyTheme } from "./theme";
 import { isApp } from "./platform";
 
 import { loadRememberedKeys } from "./crypto";
+import { preloadMarkdown } from "./components/Markdown";
 
 applyTheme();
 void loadRememberedKeys();
@@ -18,3 +19,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// Fetch the markdown renderer right after the first paint, so notes rarely wait for it.
+setTimeout(preloadMarkdown, 0);

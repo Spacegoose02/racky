@@ -844,3 +844,7 @@ label.check input { width: auto; min-width: 0 !important; }
 .add-site { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 4px; }
 .add-site input:not([type=checkbox]) { flex: 1 1 220px; min-width: 0; }
 .add-site.compact { margin: 14px 0; }
+
+/* Markdown shown as plain text while the renderer chunk loads */
+.md-plain { white-space: pre-wrap; opacity: .75; }
+.page-loading { min-height: 50vh; }

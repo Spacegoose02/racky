@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useStore } from "../store";
 import { Icon } from "./Icon";
@@ -150,7 +150,7 @@ export function Layout() {
         {sync && <SyncState s={sync} />}
         {me && <div className="side-foot muted small">Signed in as {me.displayName || me.username}</div>}
       </aside>
-      <main className="main"><Outlet /></main>
+      <main className="main"><Suspense fallback={<div className="page-loading" />}><Outlet /></Suspense></main>
       {dialog && <NotebookDialog onClose={() => setDialog(false)} />}
       {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
       <CommandPalette />
