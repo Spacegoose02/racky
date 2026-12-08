@@ -43,6 +43,7 @@ import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
 import { encryptStoredSecrets } from "./secrets.js";
 import { readCapped } from "./net.js";
+import { compression, precompressed } from "./compress.js";
 
 export { VERSION };
 
@@ -80,6 +81,8 @@ export function createApp(ctx: Ctx) {
     console.error("[racky]", err);
     return c.json({ error: "internal", message: "internal server error" }, 500);
   });
+
+  app.use("*", compression());
 
   // The desktop and Android apps call the API from their own origin with an API token
   // (never cookies), so only those origins get CORS.
@@ -750,9 +753,12 @@ export function createApp(ctx: Ctx) {
       if (rel && file.startsWith(webDir + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
         const type = MIME[path.extname(file).toLowerCase()] ?? "application/octet-stream";
         const immutable = rel.startsWith("assets" + path.sep) || rel.startsWith("assets/");
-        return c.body(Readable.toWeb(fs.createReadStream(file)) as ReadableStream, 200, {
+        const pre = precompressed(file, c.req.header("accept-encoding"));
+        return c.body(Readable.toWeb(fs.createReadStream(pre?.path ?? file)) as ReadableStream, 200, {
           "Content-Type": type,
           "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          Vary: "Accept-Encoding",
+          ...(pre ? { "Content-Encoding": pre.encoding, "Content-Length": String(fs.statSync(pre.path).size) } : {}),
         });
       }
       // Client-side routing, incl. notes.sgiu.net/<notebook>/<note>.
