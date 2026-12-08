@@ -71,3 +71,68 @@ describe("sheets", () => {
     expect(parseSheet(formatSheet(g))).toEqual(g);
   });
 });
+
+import { applyFormat, cellStyle, formatNumber, formatSheetDoc, moveFormula, parseSheetDoc, sortRows } from "../../web/src/sheet";
+
+describe("sheet formatting", () => {
+  it("keeps @format lines out of the cells and writes them back", () => {
+    const src = "Item, Price\nTea, 3.5\n@format B currency:€ right\n@format A1:B1 bold";
+    const doc = parseSheetDoc(src);
+    expect(doc.grid).toEqual([["Item", "Price"], ["Tea", "3.5"]]);
+    expect(doc.formats).toEqual([
+      { range: "B", style: { num: "currency", symbol: "€", align: "right" } },
+      { range: "A1:B1", style: { bold: true } },
+    ]);
+    expect(parseSheetDoc(formatSheetDoc(doc))).toEqual(doc);
+  });
+
+  it("works out a cell's style from columns and ranges, later rules winning", () => {
+    const f = parseSheetDoc("a\n@format B percent\n@format B2 bold\n@format A1:C1 italic left\n@format B1 center").formats;
+    expect(cellStyle(f, 1, 1)).toEqual({ num: "percent", bold: true });
+    expect(cellStyle(f, 0, 1)).toEqual({ num: "percent", italic: true, align: "center" });
+    expect(cellStyle(f, 4, 0)).toEqual({});
+    const g = applyFormat(applyFormat(f, "b2", { italic: true }), "B2", { bold: undefined });
+    expect(g.find((x) => x.range === "B2")!.style).toEqual({ italic: true });
+    expect(applyFormat(g, "B2", null).some((x) => x.range === "B2")).toBe(false);
+  });
+
+  it("formats numbers", () => {
+    expect(formatNumber(1234.5, { num: "currency" })).toBe("$1,234.50");
+    expect(formatNumber(-2, { num: "currency", symbol: "€" })).toBe("-€2.00");
+    expect(formatNumber(0.125, { num: "percent" })).toBe("12.5%");
+    expect(formatNumber(0.125, { num: "percent", decimals: 0 })).toBe("13%");
+    expect(formatNumber(1234567.891, { num: "number", decimals: 2 })).toBe("1,234,567.89");
+    expect(formatNumber(3.14159, { decimals: 2 })).toBe("3.14");
+    expect(formatNumber(5, { bold: true })).toBeNull();
+  });
+});
+
+describe("sheet sorting", () => {
+  const grid = [
+    ["Item", "Qty", "Price", "Total"],
+    ["Pears", "2", "3", "=B2*C2"],
+    ["apples", "10", "1", "=B3*C3"],
+    ["Figs", "", "4", "=B4*C4"],
+    ["Total", "", "", "=SUM(D2:D4)"],
+  ];
+
+  it("keeps the header and total, and rewrites row formulas", () => {
+    expect(sortRows(grid, 0)).toEqual([
+      ["Item", "Qty", "Price", "Total"],
+      ["apples", "10", "1", "=B2*C2"],
+      ["Figs", "", "4", "=B3*C3"],
+      ["Pears", "2", "3", "=B4*C4"],
+      ["Total", "", "", "=SUM(D2:D4)"],
+    ]);
+  });
+
+  it("sorts numbers before text and blanks last, either way", () => {
+    expect(sortRows(grid, 1).map((r) => r[0])).toEqual(["Item", "Pears", "apples", "Figs", "Total"]);
+    expect(sortRows(grid, 1, "desc").map((r) => r[0])).toEqual(["Item", "apples", "Pears", "Figs", "Total"]);
+    expect(sortRows([["10"], ["b"], ["a"], ["9"]], 0).map((r) => r[0])).toEqual(["9", "10", "a", "b"]);
+  });
+
+  it("only moves own-row references that aren't absolute", () => {
+    expect(moveFormula('=A2*$B$1+A$2+C1&"A2"', 1, 4)).toBe('=A5*$B$1+A$2+C1&"A2"');
+  });
+});

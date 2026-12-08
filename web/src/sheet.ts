@@ -53,7 +53,12 @@ export function splitRow(line: string): string[] {
   });
 }
 
+/** The cells of a sheet (its @format lines left out; see parseSheetDoc for both). */
 export function parseSheet(src: string): Grid {
+  return parseSheetDoc(src).grid;
+}
+
+function parseGrid(src: string): Grid {
   const lines = src.replace(/\r/g, "").split("\n");
   while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
   const rows = lines.map(splitRow);
@@ -421,4 +426,173 @@ export function parseClipboard(text: string): Grid | null {
   const t = text.replace(/\r/g, "").replace(/\n$/, "");
   if (!t.includes("\t") && !t.includes("\n")) return null;
   return t.split("\n").map((l) => l.split("\t"));
+}
+
+// ---------- formatting ----------
+//
+// Formatting is kept as plain lines at the end of the block, so the note stays readable markdown:
+//
+//   @format A1:D1 bold center
+//   @format C:D currency
+//   @format E2:E9 percent:1
+//
+// A line is "@format <cell or range> <words>". Words: bold, italic, left, center, right, number (1,234.5),
+// currency or currency:€ (two decimals unless told), percent or percent:N, decimals:N, plain (numbers as typed).
+// Ranges are A1, A1:C3, B (a column) or B:D (columns). When several lines cover a cell, later ones win.
+
+export interface CellStyle {
+  bold?: boolean;
+  italic?: boolean;
+  align?: "left" | "center" | "right";
+  num?: "number" | "currency" | "percent" | "plain";
+  symbol?: string;
+  decimals?: number;
+}
+export interface FormatRule { range: string; style: CellStyle }
+export interface SheetDoc { grid: Grid; formats: FormatRule[] }
+
+const FORMAT_LINE = /^\s*@format\s+(\S+)\s*(.*)$/i;
+
+function parseStyle(words: string): CellStyle {
+  const s: CellStyle = {};
+  for (const w of words.split(/\s+/).filter(Boolean)) {
+    const [k, v] = [w.split(":")[0]!.toLowerCase(), w.includes(":") ? w.slice(w.indexOf(":") + 1) : undefined];
+    if (k === "bold") s.bold = true;
+    else if (k === "italic") s.italic = true;
+    else if (k === "left" || k === "center" || k === "right") s.align = k;
+    else if (k === "number" || k === "plain") s.num = k;
+    else if (k === "currency") { s.num = "currency"; if (v) s.symbol = v.slice(0, 4); }
+    else if (k === "percent") { s.num = "percent"; if (v && /^\d$/.test(v)) s.decimals = Number(v); }
+    else if (k === "decimals" && v && /^\d{1,2}$/.test(v)) s.decimals = Math.min(10, Number(v));
+  }
+  return s;
+}
+
+function styleWords(s: CellStyle): string {
+  const w: string[] = [];
+  if (s.bold) w.push("bold");
+  if (s.italic) w.push("italic");
+  if (s.align) w.push(s.align);
+  if (s.num === "currency") w.push(s.symbol && s.symbol !== "$" ? `currency:${s.symbol}` : "currency");
+  else if (s.num === "percent") w.push(s.decimals !== undefined ? `percent:${s.decimals}` : "percent");
+  else if (s.num) w.push(s.num);
+  if (s.decimals !== undefined && s.num !== "percent") w.push(`decimals:${s.decimals}`);
+  return w.join(" ");
+}
+
+const RANGE_RE = /^([A-Z]{1,3})(\d+)?(?::([A-Z]{1,3})(\d+)?)?$/;
+export const isRange = (s: string) => RANGE_RE.test(s.toUpperCase());
+
+/** A sheet's cells and its @format lines. */
+export function parseSheetDoc(src: string): SheetDoc {
+  const formats: FormatRule[] = [];
+  const body: string[] = [];
+  for (const line of src.replace(/\r/g, "").split("\n")) {
+    const m = line.match(FORMAT_LINE);
+    if (m && isRange(m[1]!)) formats.push({ range: m[1]!.toUpperCase(), style: parseStyle(m[2] ?? "") });
+    else body.push(line);
+  }
+  return { grid: parseGrid(body.join("\n")), formats };
+}
+
+export function formatSheetDoc(doc: SheetDoc): string {
+  const lines = doc.formats.map((f) => [f.range, styleWords(f.style)]).filter(([, w]) => w).map(([r, w]) => `@format ${r} ${w}`);
+  return [formatSheet(doc.grid), ...lines].join("\n");
+}
+
+function inRange(range: string, r: number, c: number) {
+  const m = range.match(RANGE_RE);
+  if (!m) return false;
+  const c0 = colIndex(m[1]!), c1 = m[3] ? colIndex(m[3]) : c0;
+  if (c < Math.min(c0, c1) || c > Math.max(c0, c1)) return false;
+  if (!m[2]) return true; // whole columns: B or B:D
+  const r0 = Number(m[2]) - 1, r1 = m[4] ? Number(m[4]) - 1 : r0;
+  return r >= Math.min(r0, r1) && r <= Math.max(r0, r1);
+}
+
+/** The style of one cell: every rule that covers it, later ones winning. */
+export function cellStyle(formats: FormatRule[], r: number, c: number): CellStyle {
+  const out: CellStyle = {};
+  for (const f of formats) if (inRange(f.range, r, c)) Object.assign(out, f.style);
+  return out;
+}
+
+/** Add a style to a cell or range: merged into a rule for exactly that range, else a new rule. `null` clears it. */
+export function applyFormat(formats: FormatRule[], range: string, style: CellStyle | null): FormatRule[] {
+  const r = range.toUpperCase();
+  if (style === null) return formats.filter((f) => f.range !== r);
+  const i = formats.findIndex((f) => f.range === r);
+  if (i < 0) return [...formats, { range: r, style }];
+  const merged = { ...formats[i]!.style, ...style };
+  for (const k of Object.keys(merged) as (keyof CellStyle)[]) if (merged[k] === undefined) delete merged[k];
+  return formats.map((f, j) => (j === i ? { range: r, style: merged } : f));
+}
+
+/** A number as the style asks for (en-US separators); null when the style doesn't change numbers. */
+export function formatNumber(n: number, s: CellStyle): string | null {
+  if (!s.num && s.decimals === undefined) return null;
+  if (!isFinite(n)) return "#NUM!";
+  const fixed = (x: number, d: number | undefined, def: [number, number]) =>
+    x.toLocaleString("en-US", { minimumFractionDigits: d ?? def[0], maximumFractionDigits: d ?? def[1], useGrouping: s.num !== "plain" && s.num !== undefined });
+  switch (s.num) {
+    case "percent": return `${fixed(n * 100, s.decimals, [0, 2])}%`;
+    case "currency": return `${n < 0 ? "-" : ""}${s.symbol ?? "$"}${fixed(Math.abs(n), s.decimals, [2, 2])}`;
+    case "number": return fixed(n, s.decimals, [0, 4]);
+    case "plain": return s.decimals !== undefined ? n.toFixed(s.decimals) : null;
+    default: return n.toFixed(s.decimals!);
+  }
+}
+
+// ---------- sorting ----------
+
+/** A reference in a formula, not inside "text" (function names like LOG10( don't count). */
+const REF_RE = /"(?:[^"]|"")*"|(?<![\w.])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![\w(])/g;
+
+/** Move a formula from row `from` to row `to` (0-based): references to its own row follow, unless absolute ($). */
+export function moveFormula(raw: string, from: number, to: number): string {
+  if (!raw.startsWith("=") || from === to) return raw;
+  return raw.replace(REF_RE, (m, d1?: string, col?: string, d2?: string, row?: string) => {
+    if (col === undefined || d2 === "$" || Number(row) !== from + 1) return m;
+    return `${d1}${col}${d2}${to + 1}`;
+  });
+}
+
+/** Does this row hold a formula that looks at other rows (a total, say)? Those stay put when sorting. */
+function summaryRow(row: string[], r: number) {
+  return row.some((cell) => {
+    if (!cell.startsWith("=")) return false;
+    if (/[A-Za-z]{1,3}\$?\d*\s*:\s*\$?[A-Za-z]{1,3}/.test(cell.replace(/"(?:[^"]|"")*"/g, ""))) return true; // a range
+    for (const m of cell.matchAll(REF_RE)) if (m[2] && Number(m[4]) !== r + 1) return true;
+    return false;
+  });
+}
+
+/**
+ * Sort a sheet's rows by one column. The header row (if any) stays on top, and rows at the bottom whose formulas
+ * look at other rows (totals) stay at the bottom; so do blank rows. Rows move whole: a formula that only uses its
+ * own row (=B2*C2) is rewritten for where its row lands, so it keeps working. Numbers sort before text, blanks last.
+ */
+export function sortRows(grid: Grid, col: number, dir: "asc" | "desc" = "asc"): Grid {
+  const start = hasHeader(grid) ? 1 : 0;
+  let end = grid.length;
+  while (end > start && (grid[end - 1]!.every((c) => c === "") || summaryRow(grid[end - 1]!, end - 1))) end--;
+  if (end - start < 2) return grid;
+  const calc = compute(grid);
+  const key = (r: number) => {
+    const v = calc.value(r, col);
+    if (v === "" || v instanceof SheetError) return { rank: 2, v: "" as number | string };
+    if (typeof v === "number") return { rank: 0, v };
+    if (typeof v === "boolean") return { rank: 1, v: v ? "true" : "false" };
+    return { rank: 1, v: String(v).toLowerCase() };
+  };
+  const order = Array.from({ length: end - start }, (_, i) => start + i).map((r) => ({ r, k: key(r) }));
+  const sign = dir === "asc" ? 1 : -1;
+  order.sort((a, b) => {
+    if (a.k.rank !== b.k.rank) return a.k.rank - b.k.rank; // blanks last either way
+    const cmp = typeof a.k.v === "number" && typeof b.k.v === "number" ? a.k.v - b.k.v : String(a.k.v).localeCompare(String(b.k.v), undefined, { numeric: true });
+    return cmp * sign || a.r - b.r;
+  });
+  const out = grid.map((row) => [...row]);
+  order.forEach(({ r }, i) => { out[start + i] = grid[r]!.map((cell) => moveFormula(cell, r, start + i)); });
+  return out;
 }

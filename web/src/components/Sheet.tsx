@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { addr, colName, compute, formatSheet, hasHeader, parseClipboard, parseSheet, SheetError, type Grid } from "../sheet";
+import { addr, applyFormat, cellStyle, colName, compute, formatNumber, formatSheetDoc, hasHeader, parseClipboard, parseSheetDoc, SheetError, sortRows, type CellStyle, type FormatRule, type Grid } from "../sheet";
 
 /** Lets a sheet write back into the note it sits in. Set by <Markdown>. */
 export const SheetEdit = createContext<{ save?: (line: number, body: string) => boolean } | null>(null);
@@ -9,12 +9,16 @@ type Pos = { r: number; c: number };
 /** A ```sheet block: a small spreadsheet with formulas. Editable when the note is. */
 export function Sheet({ src, line }: { src: string; line?: number }) {
   const ctx = useContext(SheetEdit);
-  const [grid, setGrid] = useState<Grid>(() => parseSheet(src));
+  const [doc0] = useState(() => parseSheetDoc(src));
+  const [grid, setGrid] = useState<Grid>(doc0.grid);
+  const [formats, setFormats] = useState<FormatRule[]>(doc0.formats);
   // Follow the note when it changes elsewhere (typing in the editor, someone else live).
   const last = useRef(src);
   useEffect(() => {
-    if (src !== last.current) { last.current = src; setGrid(parseSheet(src)); }
+    if (src !== last.current) { last.current = src; const d = parseSheetDoc(src); setGrid(d.grid); setFormats(d.formats); }
   }, [src]);
+  // Formatting buttons act on the selected cell, or its whole column.
+  const [wholeCol, setWholeCol] = useState(false);
 
   const canEdit = !!ctx?.save && line !== undefined;
   const [sel, setSel] = useState<Pos | null>(null);
@@ -35,12 +39,17 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
   const header = hasHeader(grid);
   const rows = grid.length, cols = grid[0]?.length ?? 1;
 
-  const commit = (next: Grid) => {
+  const commit = (next: Grid, fm: FormatRule[] = formats) => {
     setGrid(next);
-    const body = formatSheet(next);
+    setFormats(fm);
+    const body = formatSheetDoc({ grid: next, formats: fm });
     last.current = body;
-    if (line !== undefined && !ctx?.save?.(line, body)) setGrid(grid);
+    if (line !== undefined && !ctx?.save?.(line, body)) { setGrid(grid); setFormats(formats); }
   };
+  const target = () => (sel ? (wholeCol ? colName(sel.c) : addr(sel.r, sel.c)) : null);
+  const format = (style: CellStyle | null) => { const t = target(); if (t) commit(grid, applyFormat(formats, t, style)); };
+  const selStyle = sel ? cellStyle(formats, sel.r, sel.c) : {};
+  const sort = (dir: "asc" | "desc") => { if (sel) commit(sortRows(grid, sel.c, dir)); };
   const setCell = (g: Grid, p: Pos, v: string): Grid => {
     const out = g.map((r) => [...r]);
     while (out.length <= p.r) out.push(Array(cols).fill(""));
@@ -162,6 +171,23 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
             <button type="button" title="Delete this row" disabled={!sel || rows <= 1} onClick={delRow}>− Row</button>
             <button type="button" title="Delete this column" disabled={!sel || cols <= 1} onClick={delCol}>− Col</button>
           </span>
+          <span className="sheet-tools">
+            <button type="button" title="Sort rows by this column, A to Z / smallest first" disabled={!sel} onClick={() => sort("asc")}>Sort ↑</button>
+            <button type="button" title="Sort rows by this column, Z to A / largest first" disabled={!sel} onClick={() => sort("desc")}>Sort ↓</button>
+          </span>
+          <span className="sheet-tools" aria-label="Format">
+            <button type="button" title="Bold" className={selStyle.bold ? "on" : ""} disabled={!sel} onClick={() => format({ bold: !selStyle.bold || undefined })}><b>B</b></button>
+            <button type="button" title="Italic" className={selStyle.italic ? "on" : ""} disabled={!sel} onClick={() => format({ italic: !selStyle.italic || undefined })}><i>I</i></button>
+            <select aria-label="Alignment" title="Alignment" disabled={!sel} value={selStyle.align ?? ""} onChange={(e) => format({ align: (e.target.value || undefined) as CellStyle["align"] })}>
+              <option value="">Align</option><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option>
+            </select>
+            <select aria-label="Number format" title="Number format" disabled={!sel} value={numKey(selStyle)} onChange={(e) => format(NUM_FORMATS[e.target.value] ?? { num: undefined, decimals: undefined, symbol: undefined })}>
+              <option value="">Number format</option>
+              {Object.keys(NUM_FORMATS).map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+            <button type="button" title="Clear formatting" disabled={!sel} onClick={() => format(null)}>Clear</button>
+            <label className="sheet-col" title="Format the whole column instead of one cell"><input type="checkbox" checked={wholeCol} onChange={(e) => setWholeCol(e.target.checked)} /> Column</label>
+          </span>
         </div>
       )}
       <div className="sheet-scroll" ref={box} tabIndex={canEdit ? 0 : -1} onKeyDown={onGridKey} onPaste={onPaste}>
@@ -178,6 +204,8 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
                 <th className={sel?.r === r ? "on" : ""}>{r + 1}</th>
                 {row.map((cell, c) => {
                   const v = calc.value(r, c);
+                  const st = cellStyle(formats, r, c);
+                  const shown = typeof v === "number" ? formatNumber(v, st) ?? calc.display(r, c) : calc.display(r, c);
                   const isSel = sel?.r === r && sel.c === c;
                   const editing = isSel && draft !== null;
                   const cls = [
@@ -190,6 +218,7 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
                     <td
                       key={c}
                       className={cls}
+                      style={st.bold || st.italic || st.align ? { fontWeight: st.bold ? 700 : undefined, fontStyle: st.italic ? "italic" : undefined, textAlign: st.align } : undefined}
                       title={cell.startsWith("=") ? cell : undefined}
                       onMouseDown={(e) => { if (pickInto({ r, c })) e.preventDefault(); }}
                       onClick={() => { if (editing || draft?.startsWith("=")) return; setSel({ r, c }); box.current?.focus(); }}
@@ -206,7 +235,7 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
                           onBlur={(e) => { if (!e.relatedTarget?.classList.contains("sheet-formula")) finish(true); }}
                         />
                       ) : (
-                        calc.display(r, c)
+                        shown
                       )}
                     </td>
                   );
@@ -219,3 +248,17 @@ export function Sheet({ src, line }: { src: string; line?: number }) {
     </div>
   );
 }
+
+/** The number formats offered in the toolbar, as styles. */
+const NUM_FORMATS: Record<string, CellStyle> = {
+  "1,234.56": { num: "number", decimals: 2, symbol: undefined },
+  "1,235": { num: "number", decimals: 0, symbol: undefined },
+  "$1,234.56": { num: "currency", symbol: undefined, decimals: undefined },
+  "€1,234.56": { num: "currency", symbol: "€", decimals: undefined },
+  "£1,234.56": { num: "currency", symbol: "£", decimals: undefined },
+  "12%": { num: "percent", decimals: undefined, symbol: undefined },
+  "12.5%": { num: "percent", decimals: 1, symbol: undefined },
+  "1234.56 (as typed)": { num: "plain", decimals: undefined, symbol: undefined },
+};
+const numKey = (s: CellStyle) =>
+  Object.entries(NUM_FORMATS).find(([, f]) => f.num === s.num && (f.decimals ?? null) === (s.decimals ?? null) && (f.symbol ?? null) === (s.symbol ?? null))?.[0] ?? "";

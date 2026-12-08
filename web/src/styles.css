@@ -854,3 +854,8 @@ label.check input { width: auto; min-width: 0 !important; }
 .live-cursors { position: absolute; pointer-events: none; overflow: hidden; color: transparent; border-style: solid; border-color: transparent; background: none; margin: 0; }
 .live-caret { position: relative; border-left: 2px solid; margin: 0 -1px; }
 .live-caret-name { position: absolute; bottom: 100%; left: -2px; color: #fff; font: 600 10px/1.5 system-ui, sans-serif; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; opacity: .9; }
+
+/* Sheet sort and format tools */
+.sheet-tools button.on { border-color: var(--accent); color: var(--accent); }
+.sheet-tools select { font-size: 0.76rem; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); color: var(--text); }
+.sheet-col { display: inline-flex; align-items: center; gap: 3px; font-size: 0.76rem; color: var(--muted); }

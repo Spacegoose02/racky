@@ -74,6 +74,30 @@ IF IFERROR AND OR NOT SUMIF COUNTIF AVERAGEIF CONCAT LEN UPPER LOWER TRIM LEFT R
 Numbers can be written as `1200`, `$1,200` (in quotes, because of the comma) or `40%`. Mistakes show as
 `#DIV/0!`, `#REF!`, `#NAME?`, `#VALUE!`, `#CYCLE!` or `#ERROR!` in the cell instead of breaking the note.
 
+**Sort ↑** and **Sort ↓** sort the rows by the selected cell's column. The header row stays on top, and rows at
+the bottom whose formulas look at other rows (a total like `=SUM(D2:D4)`) stay at the bottom, as do blank rows.
+Rows move whole: a formula that only uses its own row, like `=B2*C2`, is rewritten for where the row lands, so
+it keeps working. Numbers come before text and blanks go last, whichever way you sort.
+
+The format buttons (**B**, *I*, alignment, number format, **Clear**) style the selected cell, or its whole column
+when **Column** is ticked. Formats are kept as plain lines at the end of the block, after the cells:
+
+````markdown
+```sheet
+Item, Price, Share
+Tea, 3.5, 0.25
+@format B currency:€ right
+@format C percent:1
+@format A1:C1 bold
+```
+````
+
+A range is a cell (`B2`), a block (`A1:C3`), a column (`B`) or columns (`B:D`). The words are `bold`, `italic`,
+`left`, `center`, `right`, `number` (1,234.5), `currency` (or `currency:€`), `percent` (or `percent:1` for one
+decimal), `decimals:N` and `plain` (numbers as typed). When several lines cover a cell, later ones win. Number
+formats change how values show, not the numbers formulas see. Formats stay with their addresses: adding or
+deleting rows and columns doesn't move them (formulas don't shift either).
+
 The note keeps the plain text, so agents and other editors can read and write sheets too. Word export shows the
 worked-out values as a table. A sheet inside a quote or callout shows its values but can't be edited in the grid.
 
