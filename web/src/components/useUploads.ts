@@ -1,5 +1,6 @@
 import { useCallback, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
-import { api, attachmentMarkdown } from "../api";
+import { api, attachmentMarkdown, uploadEncrypted } from "../api";
+import { isEncryptedNotebook } from "../crypto";
 
 /**
  * Paste (Ctrl+V), drag-and-drop and file-picker uploads for a markdown textarea.
@@ -9,7 +10,8 @@ export function useUploads(
   ref: RefObject<HTMLTextAreaElement | null>,
   value: string,
   setValue: (v: string) => void,
-  opts: { noteId?: string; onError?: (msg: string) => void } = {},
+  /** notebookId: in an end-to-end encrypted notebook files are encrypted before upload (into the note). */
+  opts: { noteId?: string; notebookId?: string; onError?: (msg: string) => void } = {},
 ) {
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -37,11 +39,16 @@ export function useUploads(
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (!files.length) return;
+      const encrypted = isEncryptedNotebook(opts.notebookId);
+      if (encrypted && !opts.noteId) {
+        opts.onError?.("In an encrypted notebook, save the note first, then add files in the editor.");
+        return;
+      }
       setUploading((n) => n + files.length);
       const links: string[] = [];
       for (const f of files) {
         try {
-          links.push(attachmentMarkdown(await api.upload(f, opts.noteId)));
+          links.push(encrypted ? await uploadEncrypted(f, opts.noteId!) : attachmentMarkdown(await api.upload(f, opts.noteId)));
         } catch (e) {
           opts.onError?.(`Upload of ${f.name} failed: ${(e as Error).message}`);
         } finally {

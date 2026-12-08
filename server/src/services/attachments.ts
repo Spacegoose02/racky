@@ -55,9 +55,12 @@ export async function saveAttachment(
   opts: { noteId?: string | null; filename: string; mime?: string | null; body: ReadableStream<Uint8Array> | null; declaredSize?: number },
 ) {
   if (actor.scope === "read") throw forbidden("token is read-only");
+  // In an end-to-end encrypted notebook only files the browser already encrypted are taken (they start with
+  // E2E_FILE_MAGIC); their name and type are hidden too. The key lives in the (encrypted) note text.
+  let encrypted = false;
   if (opts.noteId) {
     const { nb } = requireNote(ctx, actor, opts.noteId, "write");
-    if (nb.encryption) throw badRequest("files can't be added to encrypted notebooks yet (they would be stored unencrypted)");
+    encrypted = !!nb.encryption;
   }
   const limit = ctx.config.maxUploadBytes;
   if (opts.declaredSize !== undefined && opts.declaredSize > limit) throw new HttpError(413, "too_large", `max upload is ${limit} bytes`);
@@ -73,8 +76,14 @@ export async function saveAttachment(
 
   const hash = createHash("sha256");
   let size = 0;
+  let head = Buffer.alloc(0);
   const meter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
+      if (encrypted && head.length < E2E_FILE_MAGIC.length) {
+        head = Buffer.concat([head, chunk]).subarray(0, E2E_FILE_MAGIC.length);
+        if (head.length === E2E_FILE_MAGIC.length && !head.equals(E2E_FILE_MAGIC))
+          return cb(badRequest("this notebook is end-to-end encrypted: files must be encrypted in the Racky web app or app first"));
+      }
       size += chunk.length;
       if (size > limit) return cb(new HttpError(413, "too_large", `max upload is ${limit} bytes`));
       hash.update(chunk);
@@ -83,6 +92,7 @@ export async function saveAttachment(
   });
   try {
     await pipeline(Readable.fromWeb(opts.body as import("node:stream/web").ReadableStream), meter, fs.createWriteStream(tmp));
+    if (encrypted && !head.equals(E2E_FILE_MAGIC)) throw badRequest("this notebook is end-to-end encrypted: files must be encrypted first");
     fs.renameSync(tmp, dest);
   } catch (e) {
     fs.rmSync(tmp, { force: true });
@@ -92,8 +102,8 @@ export async function saveAttachment(
     id,
     note_id: opts.noteId ?? null,
     owner_id: actor.user.id,
-    filename: sanitizeFilename(opts.filename),
-    mime: opts.mime?.split(";")[0]?.trim() || "application/octet-stream",
+    filename: encrypted ? "encrypted" : sanitizeFilename(opts.filename),
+    mime: encrypted ? "application/octet-stream" : opts.mime?.split(";")[0]?.trim() || "application/octet-stream",
     size,
     sha256: hash.digest("hex"),
     storage_path: rel,
@@ -108,6 +118,9 @@ export async function saveAttachment(
   void indexFiles(ctx); // find the text inside it in the background, for search
   return attachmentView(row);
 }
+
+/** First bytes of a file encrypted in the browser (web/src/crypto.ts encryptFile). */
+export const E2E_FILE_MAGIC = Buffer.from("RKYE2EF1");
 
 function raw(ctx: Ctx, id: string) {
   return ctx.db.prepare("SELECT * FROM attachments WHERE id = ?").get(id) as AttachmentRow | undefined;

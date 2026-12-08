@@ -26,6 +26,13 @@ Base path `/api`. JSON in and out. Errors look like `{ "error": "not_found", "me
 | POST | `/login/app` | `{ username, password, device }` -> `{ user, token }`: an API token named `App: <device>` (only with the built-in password) |
 |---|---|---|
 
+### Encrypted notebooks (owner)
+| GET | `/notebooks/:id/encrypted` | every note (trashed too) and revision, still encrypted, plus the notebook's `encryption` |
+|---|---|---|
+| POST | `/notebooks/:id/rekey` | `{ previousCheck, encryption, notes: [{ id, version, title, content }], revisions: [{ noteId, version, title, content }] }`: all of it re-encrypted under a new passphrase, swapped in at once. 409 if anything changed meanwhile |
+
+Uploads to a note in an encrypted notebook must start with `RKYE2EF1` (encrypted in the browser, see docs/encryption.md).
+
 ## Accounts and users
 | GET | `/me/account` | your account: username, `hasPassword`, linked `proxyUsername` |
 |---|---|---|
@@ -78,6 +85,13 @@ The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: ever
 notebooks that aren't in `access.notebooks` and their notes (unless shared directly, `access.sharedNotes`).
 Every page also has `gone: [noteId]`: notes that left a notebook you can read and that you can't read any more
 (purged from the trash, or moved into a notebook you can't read). Drop them too.
+
+### Encrypted notebooks (owner)
+| GET | `/notebooks/:id/encrypted` | every note (trashed too) and revision, still encrypted, plus the notebook's `encryption` |
+|---|---|---|
+| POST | `/notebooks/:id/rekey` | `{ previousCheck, encryption, notes: [{ id, version, title, content }], revisions: [{ noteId, version, title, content }] }`: all of it re-encrypted under a new passphrase, swapped in at once. 409 if anything changed meanwhile |
+
+Uploads to a note in an encrypted notebook must start with `RKYE2EF1` (encrypted in the browser, see docs/encryption.md).
 
 ## Account
 | GET | `/me` | current user, `via` (proxy/token/dev), `scope` |

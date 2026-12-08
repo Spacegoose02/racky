@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
+import { api, changePassphrase, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
 import { Icon } from "./Icon";
 import { People } from "./People";
 import { SiteSettings } from "./SiteSettings";
 import { ActivityList, ShareLinks } from "./ShareLinks";
-import { newEncryption, setKey } from "../crypto";
+import { checkPassphrase, hasKey, newEncryption, setKey, unlock } from "../crypto";
 import { useStore } from "../store";
 
 /** Create a notebook, or edit one when `notebook` is passed. */
@@ -105,6 +105,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
           </div>
         )}
         {notebook?.encryption && <p className="muted small"><Icon name="lock" size={13} /> End-to-end encrypted. Everyone you share it with needs the passphrase.</p>}
+        {notebook?.encryption && isOwner && <ChangePassphrase notebook={notebook} />}
         {notebook && (
           <div className="transfer">
             <b className="small">People</b>
@@ -166,6 +167,50 @@ function NotebookActivity({ id }: { id: string }) {
     <details className="transfer" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary><b className="small">Activity</b> <span className="muted small">who changed what, and when</span></summary>
       {open && <ActivityList load={load} />}
+    </details>
+  );
+}
+
+/**
+ * New passphrase for an encrypted notebook (owner only). Every note and old version is decrypted and encrypted
+ * again here with the new key, then swapped in on the server in one go. Files keep working: their keys are in
+ * the notes' links, which are re-encrypted with the notes.
+ */
+function ChangePassphrase({ notebook }: { notebook: Notebook }) {
+  const { refresh, toast } = useStore();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [next2, setNext2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const ready = (hasKey(notebook.id) || current) && next.length >= 10 && next === next2 && next !== current;
+  const go = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const e = notebook.encryption!;
+      if (current && !(await checkPassphrase(e, current))) throw new Error("The current passphrase isn't right.");
+      if (!hasKey(notebook.id) && !(await unlock(notebook.id, e, current))) throw new Error("The current passphrase isn't right.");
+      await changePassphrase(notebook.id, next);
+      setCurrent(""); setNext(""); setNext2("");
+      toast("Passphrase changed. Everyone else needs the new one; devices that remembered the old one ask for it.");
+      await refresh();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="transfer">
+      <summary><b className="small">Change passphrase</b></summary>
+      <span className="muted small">Re-encrypts every note and old version in your browser with the new passphrase. Tell the people you share it with.</span>
+      <input type="password" autoComplete="current-password" placeholder={hasKey(notebook.id) ? "Current passphrase (optional, unlocked here)" : "Current passphrase"} value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <input type="password" autoComplete="new-password" placeholder="New passphrase (10 characters or more)" value={next} onChange={(e) => setNext(e.target.value)} />
+      <input type="password" autoComplete="new-password" placeholder="New passphrase again" value={next2} onChange={(e) => setNext2(e.target.value)} />
+      {next2 && next !== next2 && <span className="error small">The new passphrases don't match.</span>}
+      {err && <span className="error small">{err}</span>}
+      <div className="row"><button className="btn small primary" disabled={!ready || busy} onClick={() => void go()}>{busy ? "Re-encrypting…" : "Change passphrase"}</button></div>
     </details>
   );
 }

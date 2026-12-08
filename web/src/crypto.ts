@@ -28,7 +28,9 @@ const changed = () => listeners.forEach((f) => f());
 export const onKeysChange = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 /** Which notebooks are end-to-end encrypted (learned from the server's notebook list). */
 const encrypted = new Map<string, Encryption>();
-export const noteEncryption = (nbId: string, e: Encryption | null | undefined) => { if (e) encrypted.set(nbId, e); else encrypted.delete(nbId); };
+export const noteEncryption = (nbId: string, e: Encryption | null | undefined) => {
+  if (e) { encrypted.set(nbId, e); void dropStaleKey(nbId, e); } else encrypted.delete(nbId);
+};
 export const isEncryptedNotebook = (nbId: string | undefined | null) => !!nbId && encrypted.has(nbId);
 export const hasKey = (nbId: string | undefined | null) => !!nbId && keys.has(nbId);
 
@@ -155,4 +157,96 @@ export async function encryptNoteWrite<T extends NoteWrite>(nbId: string | undef
   const title = b.title !== undefined && b.title !== LOCKED_TITLE ? b.title : b.content !== undefined ? titleOf(b.content) : undefined;
   if (title !== undefined) out.title = await encryptFor(nbId, title);
   return out;
+}
+
+// ---------- Files in encrypted notebooks ----------
+// Each file gets its own random key. The browser encrypts it before upload; the server only stores
+// "RKYE2EF1" + IV + ciphertext, named "encrypted". The key (and the file's type) travel in the note's link,
+// after the # (`/api/attachments/<id>#e2e=<key>&t=<type>`): the note text is encrypted with the notebook key,
+// and a URL fragment never reaches the server. Changing the passphrase re-encrypts the links with the notes,
+// so the files themselves never need to change.
+const FILE_MAGIC = enc.encode("RKYE2EF1");
+const b64url = (u: Uint8Array) => b64(u).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64url = (s: string) => unb64(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+
+export async function encryptFile(file: Blob): Promise<{ blob: Blob; fragment: string }> {
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: FILE_MAGIC }, key, await file.arrayBuffer());
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", key));
+  const fragment = `e2e=${b64url(raw)}${file.type ? `&t=${encodeURIComponent(file.type)}` : ""}`;
+  return { blob: new Blob([FILE_MAGIC, iv, ct], { type: "application/octet-stream" }), fragment };
+}
+
+/** The key part of an encrypted file's link, if it is one. */
+export function fileKeyOf(url: string | undefined) {
+  const hash = url?.split("#")[1];
+  if (!hash) return null;
+  const p = new URLSearchParams(hash);
+  const key = p.get("e2e");
+  return key ? { key, type: p.get("t") ?? "" } : null;
+}
+
+export async function decryptFile(data: Blob, k: { key: string; type: string }): Promise<Blob> {
+  const buf = new Uint8Array(await data.arrayBuffer());
+  if (buf.length < FILE_MAGIC.length + 12 || FILE_MAGIC.some((b, i) => buf[i] !== b)) throw new Error("not an encrypted Racky file");
+  const key = await crypto.subtle.importKey("raw", unb64url(k.key), "AES-GCM", false, ["decrypt"]);
+  const iv = buf.slice(FILE_MAGIC.length, FILE_MAGIC.length + 12);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData: FILE_MAGIC }, key, buf.slice(FILE_MAGIC.length + 12));
+  return new Blob([pt], { type: k.type || "application/octet-stream" });
+}
+
+// ---------- Changing the passphrase ----------
+interface CipherText { title: string; content: string }
+export interface NotebookCipher {
+  encryption: Encryption;
+  notes: (CipherText & { id: string; version: number })[];
+  revisions: (CipherText & { noteId: string; version: number })[];
+}
+
+/** Is this the passphrase of the notebook as it is now? (Doesn't unlock anything.) */
+export async function checkPassphrase(e: Encryption, pass: string) {
+  try {
+    return (await decryptWith(await derive(pass, unb64(e.salt), e.iter), e.check)) === CHECK;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Everything in the notebook re-encrypted with a key from the new passphrase (new salt and check too).
+ * Needs the current key (the notebook unlocked here). The server swaps it all in at once (POST .../rekey).
+ */
+export async function rekey(nbId: string, current: NotebookCipher, newPass: string) {
+  const oldKey = keys.get(nbId);
+  if (!oldKey) throw new Error("Unlock this notebook first.");
+  if ((await decryptWith(oldKey, current.encryption.check).catch(() => "")) !== CHECK) throw new Error("The key on this device doesn't match this notebook any more. Lock it and unlock it again.");
+  const { encryption, key } = await newEncryption(newPass);
+  const again = async (s: string) => (isCipher(s) ? encryptWith(key, nbId, await decryptWith(oldKey, s)) : s);
+  const redo = async <T extends CipherText>(t: T): Promise<T> => ({ ...t, title: await again(t.title), content: t.content === "" ? "" : await again(t.content) });
+  return {
+    key,
+    body: {
+      previousCheck: current.encryption.check,
+      encryption,
+      notes: await Promise.all(current.notes.map(redo)),
+      revisions: await Promise.all(current.revisions.map(redo)),
+    },
+  };
+}
+
+/** True if this device remembers the notebook's key (so a new key should be remembered too). */
+export const remembersKey = (nbId: string) => localStorage.getItem(STORE + nbId) !== null;
+
+/**
+ * After the passphrase changed elsewhere, a key this device still holds no longer opens the notebook: forget it,
+ * so the notebook asks for the new passphrase instead of showing scrambled text.
+ */
+const checked = new Map<string, string>();
+async function dropStaleKey(nbId: string, e: Encryption) {
+  const key = keys.get(nbId);
+  if (!key || checked.get(nbId) === e.check) return;
+  checked.set(nbId, e.check);
+  const ok = await decryptWith(key, e.check).then((t) => t === CHECK, () => false);
+  if (!ok) lock(nbId);
 }

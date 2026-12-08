@@ -1,5 +1,5 @@
 import type { PropDef, PropValue } from "./props";
-import { decryptDeep, encryptNoteWrite, noteNotebook, type Encryption } from "./crypto";
+import { decryptDeep, encryptFile, encryptNoteWrite, noteNotebook, rekey, remembersKey, setKey, type Encryption, type NotebookCipher } from "./crypto";
 // Thin client for the Racky server API. Same origin in the browser; the Tauri apps
 // will set a server URL and an API token (stored in localStorage here).
 
@@ -468,6 +468,35 @@ function withE2E(a: BaseApi): BaseApi {
   return out as BaseApi;
 }
 export const api = withE2E(baseApi);
+
+/**
+ * Give an encrypted notebook a new passphrase: fetch its scrambled text, re-encrypt it all here, and have the
+ * server swap it in at once. Tries again if someone edited a note in the meantime.
+ */
+export async function changePassphrase(nbId: string, newPass: string) {
+  for (let attempt = 0; ; attempt++) {
+    // Raw calls: this text must stay encrypted on its way in (no withE2E).
+    const current = await request<NotebookCipher>("GET", `/notebooks/${nbId}/encrypted`);
+    const { key, body } = await rekey(nbId, current, newPass);
+    try {
+      await request("POST", `/notebooks/${nbId}/rekey`, body);
+      await setKey(nbId, key, remembersKey(nbId));
+      return;
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 409 || attempt >= 2) throw e;
+    }
+  }
+}
+
+/** Upload a file into a note of an encrypted notebook: encrypted here first, its key goes in the link. */
+export async function uploadEncrypted(file: File, noteId: string) {
+  const { blob, fragment } = await encryptFile(file);
+  const a = await request<Attachment>("POST", `/notes/${noteId}/attachments` + qs({ filename: "encrypted" }), undefined, {
+    body: blob,
+    headers: { "Content-Type": "application/octet-stream" },
+  });
+  return attachmentMarkdown({ ...a, filename: file.name || "file", mime: file.type || "application/octet-stream", url: `${a.url}#${fragment}` });
+}
 
 /** Markdown to insert for an uploaded file. */
 export interface CaptureHook {

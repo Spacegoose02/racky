@@ -159,7 +159,7 @@ export function NotePage() {
     const back = el.selectionDirection === "backward";
     live.setCursor({ anchor: back ? el.selectionEnd : el.selectionStart, head: back ? el.selectionStart : el.selectionEnd });
   };
-  const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
+  const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, notebookId: note?.notebookId, onError: toast });
   const wiki = useSuggest(ref, content, edit, { selfId: note?.id, slash: true, onAction: pick });
 
   const patch = async (p: Parameters<typeof api.updateNote>[1]) => {

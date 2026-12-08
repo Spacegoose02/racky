@@ -14,19 +14,23 @@ import { rehypeBlocks } from "../blocks";
 import { asList, splitFrontMatter } from "../props";
 import { replaceSheet } from "../sheet";
 import { Sheet, SheetEdit } from "./Sheet";
+import { decryptFile, fileKeyOf } from "../crypto";
 
 /** Loads /api/attachments/* with the API token when there is no proxy cookie (apps, token sign-in). */
 function useAuthedSrc(src?: string) {
   // Files go through a Blob when the device keeps an offline copy or signs in with a token
   // (an <img src> can't send the token). Otherwise the browser loads them directly.
-  const viaBlob = (u?: string) => !!u && u.startsWith("/api/attachments/") && (!!auth.token || offlineEnabled);
+  // Files in encrypted notebooks always do: they are decrypted here with the key from the link.
+  const viaBlob = (u?: string) => !!u && u.startsWith("/api/attachments/") && (!!auth.token || offlineEnabled || !!fileKeyOf(u));
   const [url, setUrl] = useState<string | undefined>(() => (viaBlob(src) ? undefined : src && fileUrl(src)));
   useEffect(() => {
     if (!src) return;
     if (!viaBlob(src)) { setUrl(fileUrl(src)); return; }
     let revoke: string | undefined;
     let alive = true;
+    const k = fileKeyOf(src);
     attachmentBlob(src)
+      .then((b) => (k ? decryptFile(b, k) : b))
       .then((b) => { if (alive) setUrl((revoke = URL.createObjectURL(b))); })
       .catch(() => alive && setUrl(undefined));
     return () => { alive = false; if (revoke) URL.revokeObjectURL(revoke); };
@@ -43,7 +47,23 @@ function Media({ src, alt, eager }: { src?: string; alt?: string; eager?: boolea
   return <img src={url} alt={alt} loading={eager ? "eager" : "lazy"} className="md-media" />;
 }
 
+/** Download a file from an encrypted notebook: fetch, decrypt here, save under the link's name. */
+async function saveDecrypted(href: string, name: string) {
+  const blob = await decryptFile(await attachmentBlob(href), fileKeyOf(href)!);
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name.replace(/^📎\s*/u, "") || "file" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 function FileLink({ href, children, ...rest }: ComponentProps<"a">) {
+  if (href?.startsWith("/api/attachments/") && fileKeyOf(href)) {
+    return (
+      <a {...rest} href="#" className="md-file" onClick={(e) => { e.preventDefault(); void saveDecrypted(href, textOf(children)).catch((err) => alert(`Couldn't open the file: ${(err as Error).message}`)); }}>
+        {children}
+      </a>
+    );
+  }
   if (href?.startsWith("/api/attachments/")) {
     return <a {...rest} href={fileUrl(href + "?download")} className="md-file">{children}</a>;
   }

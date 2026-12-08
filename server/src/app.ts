@@ -41,6 +41,7 @@ import * as ASK from "./services/ask.js";
 import * as LIVE from "./services/live.js";
 import * as HK from "./services/housekeeping.js";
 import { previewFor, withPreview } from "./services/linkPreview.js";
+import * as E2E from "./services/e2e.js";
 import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
 import { encryptStoredSecrets } from "./secrets.js";
@@ -593,6 +594,10 @@ export function createApp(ctx: Ctx) {
   });
 
   // Live editing: a ticket for the websocket at /api/live/<noteId> (see services/live.ts and index.ts).
+  // End-to-end encrypted notebooks: the owner's browser re-encrypts everything under a new passphrase.
+  api.get("/notebooks/:id/encrypted", (c) => c.json(E2E.encryptedText(ctx, actor(c), c.req.param("id"))));
+  api.post("/notebooks/:id/rekey", async (c) => c.json(E2E.rekeyNotebook(ctx, actor(c), c.req.param("id"), await json(c.req.raw, E2E.Rekey))));
+
   api.post("/notes/:id/live", (c) => c.json(LIVE.createTicket(ctx, actor(c), c.req.param("id"))));
 
   // ---- Ask your notes (AI answers with citations) ----
