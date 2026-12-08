@@ -416,7 +416,10 @@ export interface ListFilter {
   kind?: string;
   trash?: boolean;
   limit?: number;
-  /** Return notes updated before this ISO timestamp (pagination cursor). */
+  /**
+   * Pagination cursor: the `nextCursor` of the previous page ("<pinned>|<updatedAt>|<id>"). A plain ISO
+   * timestamp (older clients) still works: notes updated before it.
+   */
   before?: string;
   /** Include full content instead of a 280-char excerpt (memo stream). */
   full?: boolean;
@@ -451,20 +454,32 @@ export function listNotes(ctx: Ctx, actor: Actor, f: ListFilter) {
     where.push("n.kind = ?");
     binds.push(f.kind);
   }
-  if (f.before) {
+  const cur = parseCursor(f.before);
+  if (cur) {
+    // Same order as ORDER BY below, with the id as tie-breaker: no repeats, nothing skipped.
+    where.push("(n.pinned < ? OR (n.pinned = ? AND (n.updated_at < ? OR (n.updated_at = ? AND n.id < ?))))");
+    binds.push(cur.pinned, cur.pinned, cur.updatedAt, cur.updatedAt, cur.id);
+  } else if (f.before) {
     where.push("n.updated_at < ?");
     binds.push(f.before);
   }
   const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
   const rows = ctx.db
-    .prepare(`SELECT n.* FROM notes n WHERE ${where.join(" AND ")} ORDER BY n.pinned DESC, n.updated_at DESC LIMIT ?`)
+    .prepare(`SELECT n.* FROM notes n WHERE ${where.join(" AND ")} ORDER BY n.pinned DESC, n.updated_at DESC, n.id DESC LIMIT ?`)
     .all(...binds, limit + 1) as NoteRow[];
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
   return {
     notes: page.map((r) => noteView(ctx, r, { content: !!f.full })),
-    nextCursor: more ? page[page.length - 1]!.updated_at : null,
+    nextCursor: more ? noteCursor(page[page.length - 1]!) : null,
   };
+}
+
+/** The stream's page cursor: position of the last note in "pinned first, newest first, then id" order. */
+export const noteCursor = (n: { pinned: number | boolean; updated_at: string; id: string }) => `${n.pinned ? 1 : 0}|${n.updated_at}|${n.id}`;
+function parseCursor(s: string | undefined) {
+  const m = s?.match(/^([01])\|([^|]+)\|([A-Za-z0-9_-]+)$/);
+  return m ? { pinned: Number(m[1]), updatedAt: m[2]!, id: m[3]! } : null;
 }
 
 /** Turn free text into a safe FTS5 query: every word must match, as a prefix. */

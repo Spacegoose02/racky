@@ -96,7 +96,7 @@ Every page also has `gone: [noteId]`: notes that left a notebook you can read an
 | DELETE | `/notebooks/:idOrSlug` | owner only, trashes its notes too |
 
 ## Notes
-| GET | `/notes` | `?notebook= &tag= &pinned= &kind= &trash=true &limit= &before=<nextCursor> &full=true` → `{ notes, nextCursor }` (280-char `excerpt` unless `full=true`) |
+| GET | `/notes` | `?notebook= &tag= &pinned= &kind= &trash=true &limit= &before=<nextCursor> &full=true` → `{ notes, nextCursor }` (280-char `excerpt` unless `full=true`). Order: pinned first, newest first, then id; `nextCursor` is opaque (`<pinned>|<updatedAt>|<id>`), a plain ISO timestamp also works as `before` |
 |---|---|---|
 | POST | `/notes` | `{ notebookId, content, title?, slug?, pinned?, kind?, visibility?, id? }` |
 | GET | `/notes/:id` | full note |

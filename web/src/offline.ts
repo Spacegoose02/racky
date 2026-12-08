@@ -79,6 +79,17 @@ async function drop(store: string, keys: IDBValidKey[]) {
   for (const k of keys) t.objectStore(store).delete(k);
   await done(t);
 }
+// Stream paging, same as the server (services/notes.ts listNotes): pinned first, newest first, then id.
+const streamOrder = (a: Note, b: Note) =>
+  Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+const noteCursor = (n: Note) => `${n.pinned ? 1 : 0}|${n.updatedAt}|${n.id}`;
+function afterCursor(n: Note, cursor?: string) {
+  if (!cursor) return true;
+  const [p, updatedAt, id] = cursor.split("|");
+  if (id === undefined) return n.updatedAt < cursor; // a plain timestamp (older cursor)
+  return streamOrder({ pinned: p === "1", updatedAt, id } as Note, n) < 0;
+}
+
 const meta = {
   get: <T>(k: string) => get<T>("meta", k),
   set: (k: string, v: unknown) => put("meta", [v], [k]),
@@ -128,14 +139,14 @@ const local = {
       (!tag || n.tags.some((t) => t === tag || t.startsWith(tag + "/"))) &&
       (f.pinned === undefined || n.pinned === f.pinned) &&
       (!f.kind || n.kind === f.kind) &&
-      (!f.before || n.updatedAt < f.before) &&
+      afterCursor(n, f.before) &&
       (!f.shared || !mine.has(n.notebookId)),
     );
-    list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
+    list.sort(streamOrder);
     const limit = f.limit ?? 50;
     const more = list.length > limit;
     list = list.slice(0, limit);
-    return { notes: list, nextCursor: more ? list[list.length - 1]!.updatedAt : null };
+    return { notes: list, nextCursor: more ? noteCursor(list[list.length - 1]!) : null };
   },
   async tags() {
     const counts = new Map<string, number>();
