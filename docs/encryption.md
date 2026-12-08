@@ -48,6 +48,6 @@ trashed note and old version (still encrypted), decrypts them with the current k
 from the new passphrase and a new salt, and sends it all back. The server swaps everything in one transaction,
 or nothing if a note was edited meanwhile (the browser then tries again).
 
-Afterwards the old passphrase opens nothing, even in old backups' copies of the notebook settings it opens only the
-old text. Devices that remembered the old key notice and ask for the new passphrase. Tell the people you share the
+Afterwards the old passphrase no longer opens the notebook. (A database backup from before the change still
+holds the old text under the old passphrase.) Devices that remembered the old key notice and ask for the new passphrase. Tell the people you share the
 notebook with. Files aren't re-encrypted: their keys live in the note links, which are.
