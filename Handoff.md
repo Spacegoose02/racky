@@ -240,10 +240,23 @@ Fixed 2026-12-07: public doc pages printed a note's front matter as plain text w
 (the page title was added in front of the front matter). `withTitleHeading` in `web/src/props.ts` now adds it after
 the front matter; tests in `server/test/publicpage.test.ts`. Found while publishing Trailmark guides to Racky.
 
+Done (polish, v0.25.0):
+- Pages and the markdown renderer are lazy; KaTeX loads only for notes with math. Main JS 1247 kB -> 309 kB
+  (gzip 380 -> 99 kB), CSS 88 -> 59 kB. highlight.js has a curated set of 27 languages (`components/codeLanguages.ts`)
+- gzip for API answers (`server/src/compress.ts`, skips streams, attachments and Range), prebuilt .br/.gz for assets
+  (`web/scripts/precompress.mjs`)
+- History: edits by the same person within RACKY_REVISION_MERGE_MINUTES share one revision; a daily job
+  (`services/housekeeping.ts`) thins old history, empties trash after RACKY_TRASH_DAYS and runs PRAGMA optimize
+- Sync sends `gone` for notes moved out of, or purged from, notebooks you can read (`note_tombstones`, migration 21)
+- Stream paging uses a `pinned|updated_at|id` cursor so notes with the same time aren't skipped
+- Public pages and shared notebooks get link previews (Open Graph/Twitter tags, `services/linkPreview.ts`)
+- Tags on public pages search that site instead of linking into the app
+- Live cursors, passphrase change + encrypted files, sheet sort + formatting (see the roadmap items)
+- The browser keeps an offline copy when installed as an app (or switched on in Settings > This device); the service
+  worker precaches the app shell from a list built by `vite.config.ts`
+
 Known rough edges in the web app:
-- The main JS bundle is ~900 KB (highlight.js + KaTeX). Mermaid is already lazy. Could lazy-load the markdown renderer.
-- Tags in public pages link to the signed-in tag view.
-- No offline cache yet in the browser (comes with the Tauri apps / sync).
+- Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).
 
 ## Next up (in order)
 
@@ -256,6 +269,8 @@ Known rough edges in the web app:
 6. **Tauri 2 apps**: in progress (docs/apps.md). Next: Android share-to-Racky, offline attachments, CI builds of the installers.
 7. ~~Integrations~~ done, including direct OneNote import through Microsoft Graph (docs/onenote.md). Later: Raccboard webhooks for instant status.
 8. ~~Knowledge base~~ done: `[[wiki links]]`, backlinks, `/kb` overview, `[[` autocomplete, MCP `note_links`.
+9. **v0.25 polish** is on branch `polish/v0.25`; rebase it onto the security fixes (both add migrations: renumber
+   migration 21 if needed) before merging.
 
 ## Roadmap (owner asked for all of it, 2026-11-30)
 
@@ -288,7 +303,9 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    expiring share links (done: `services/shareLinks.ts`, `/s/<token>`); one-click restore (done: `restoreBackup` in
    `backup.ts` swaps `ctx.db` in place); end-to-end encrypted notebooks (done: `web/src/crypto.ts`, `api.ts`
    `withE2E` encrypts note writes and decrypts every answer; the server refuses plain text there and skips
-   indexing; see docs/encryption.md. Not yet: changing the passphrase, encrypted attachments).
+   indexing; see docs/encryption.md. Changing the passphrase (v0.25.0) re-encrypts every note and revision in the
+   browser and swaps them in one transaction, `POST /notebooks/:id/rekey` in `services/e2e.ts`; files are encrypted
+   too, with a per-file key in the link's #fragment, and uploads there must start with `RKYE2EF1`).
 8. **Capture**: web clipper (done: `POST /clip`, `htmlToMarkdown` in `services/onenoteHtml.ts`, bookmarklet + `/clip`
    page, MV3 extension in `clipper/` zipped into `web/dist/racky-clipper.zip` by `clipper/pack.mjs` during the web build);
    email-to-note (done: `services/capture.ts`, `capture_hooks` table, secret URL `/api/capture/email/<token>`, reads raw
@@ -310,7 +327,8 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    Yjs state kept in `note_live` so reconnecting editors merge instead of doubling text; API/MCP/app edits are merged in
    through `noteHooks.changed` in notes.ts. Viewers receive but can't send. `web/src/live.ts` binds the textarea with a
    prefix/suffix diff and maps the cursor through remote deltas; falls back to PATCH saving after 15 s offline.
-   Not yet: other people's cursors drawn in the textarea, live title edits.)
+   Other people's carets and selections are drawn over the textarea (v0.25.0: Yjs awareness `cursor` as relative
+   positions, `components/LiveCursors.tsx` measures with a mirror div). Not yet: live title edits.)
 
 11. **Spreadsheets** (done, v0.21.0): a ```` ```sheet ```` fenced block holds rows of comma-split cells (commas inside
    brackets or quotes stay put). `web/src/sheet.ts` parses, formats and evaluates it (tokenizer + precedence parser,
@@ -319,8 +337,10 @@ Order chosen for quick wins first, then the bigger systems. Each chunk is commit
    columns). `Markdown.tsx` renders it from a module-level `Pre` so the grid keeps its selection across re-renders, and
    writes back through `replaceSheet(md, line, body)` using the block's source line (offset by front matter) via the
    same `onToggleTask` callback that ticks checkboxes. Word export turns sheets into tables of values. Tests in
-   `server/test/sheet.test.ts` import the web module directly. Not yet: sheets inside quotes/callouts are read-only,
-   no cell formatting, no sorting.
+   `server/test/sheet.test.ts` import the web module directly. Sort and formatting (v0.25.0): `sortRows` keeps the header
+   and trailing total rows, moves rows whole and rewrites own-row refs (`moveFormula`); formats are `@format <range>
+   <words>` lines at the end of the block (`parseSheetDoc`/`formatSheetDoc`). Not yet: sheets inside quotes/callouts
+   are read-only; formats and formulas don't shift when rows/columns are inserted.
 
 12. **Calmer stream** (done, v0.22.0): in All notes (and tag/shared views), pages (not memos) longer than 400 chars
    show as title + two-line plain summary (`plainSummary` in util.ts) until "Show more"; runs of 4+ pages from one
