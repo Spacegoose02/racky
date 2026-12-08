@@ -45,7 +45,18 @@ export interface Config {
   /** Set the Secure flag on the session cookie (when served over https). */
   secureCookies: boolean;
   webDir: string | null;
+  /** Edits by the same person from the same source within this many minutes update one revision (0 = never). */
+  revisionMergeMinutes: number;
+  /** History older than this many days is thinned to one revision per day (0 = keep everything). */
+  revisionKeepDays: number;
+  /** The newest revisions of each note that thinning never touches. */
+  revisionKeepLast: number;
+  /** Notes in the trash longer than this many days are deleted for good, with their files (0 = never). */
+  trashDays: number;
 }
+
+const num = (v: string | undefined, def: number) =>
+  v === undefined || v.trim() === "" || !Number.isFinite(Number(v)) ? def : Math.max(0, Number(v));
 
 function bool(v: string | undefined, def: boolean): boolean {
   if (v === undefined || v === "") return def;
@@ -85,6 +96,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     loginPassword: env.RACKY_ADMIN_PASSWORD || null,
     secureCookies: bool(env.RACKY_SECURE_COOKIES, (env.RACKY_PUBLIC_URL ?? "").startsWith("https://")),
     webDir: env.RACKY_WEB_DIR ? path.resolve(env.RACKY_WEB_DIR) : defaultWebDir(),
+    revisionMergeMinutes: num(env.RACKY_REVISION_MERGE_MINUTES, 5),
+    revisionKeepDays: num(env.RACKY_REVISION_KEEP_DAYS, 30),
+    revisionKeepLast: num(env.RACKY_REVISION_KEEP_LAST, 50),
+    trashDays: num(env.RACKY_TRASH_DAYS, 30),
   };
 }
 

@@ -22,7 +22,7 @@ type QueuedOp = Op & { seq?: number };
 
 /** What the sync engine needs from the network layer (api.ts passes its raw calls). */
 export interface Net {
-  sync(since: number): Promise<{ notebooks: Notebook[]; notes: Note[]; cursor: number; more: boolean; access?: { notebooks: string[]; sharedNotes: string[] } }>;
+  sync(since: number): Promise<{ notebooks: Notebook[]; notes: Note[]; cursor: number; more: boolean; gone?: string[]; access?: { notebooks: string[]; sharedNotes: string[] } }>;
   createNote(b: Extract<Op, { kind: "create" }>["body"] & { id: string }): Promise<Note>;
   updateNote(id: string, b: Patch & { baseVersion?: number }): Promise<{ note: Note; conflict: boolean }>;
   deleteNote(id: string): Promise<void>;
@@ -72,6 +72,11 @@ async function put(store: string, values: unknown[], keys?: IDBValidKey[]) {
 async function del(store: string, key: IDBValidKey) {
   const t = (await db()).transaction(store, "readwrite");
   t.objectStore(store).delete(key);
+  await done(t);
+}
+async function drop(store: string, keys: IDBValidKey[]) {
+  const t = (await db()).transaction(store, "readwrite");
+  for (const k of keys) t.objectStore(store).delete(k);
   await done(t);
 }
 const meta = {
@@ -313,6 +318,8 @@ export function syncNow(net: Net): Promise<void> {
         // Don't overwrite a note that still has unsent local edits.
         const pendingIds = new Set((await all<QueuedOp>("outbox")).map((o) => o.id));
         await put("notes", r.notes.filter((n) => !pendingIds.has(n.id)));
+        // Purged from the trash, or moved into a notebook this person can't read.
+        if (r.gone?.length) await drop("notes", r.gone.filter((id) => !pendingIds.has(id)));
         cursor = r.cursor;
         await meta.set("cursor", cursor);
         if (!r.more) {

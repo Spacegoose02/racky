@@ -107,6 +107,10 @@ npm run build && node server/dist/index.js   # serves web/dist too
 | `RACKY_TRANSCRIBE_URL` / `_KEY` / `_MODEL` / `_LANGUAGE` | | speech-to-text fallback when Settings > Capture is empty (OpenAI-compatible) |
 | `RACKY_AI_PROVIDER` / `_KEY` / `_URL` / `_MODEL` / `_EFFORT` | | Ask fallback when Settings > AI is empty; `ANTHROPIC_API_KEY` alone also turns on Claude |
 | `RACKY_AUDIT_DAYS` | 365 | audit log entries older than this are dropped daily; 0 keeps everything |
+| `RACKY_REVISION_MERGE_MINUTES` | 5 | edits by the same person from the same source within this window update one revision (live editing saves every few seconds); 0 = a revision per save |
+| `RACKY_REVISION_KEEP_DAYS` | 30 | older history is thinned daily to one revision per note per day; 0 keeps everything |
+| `RACKY_REVISION_KEEP_LAST` | 50 | newest revisions per note that thinning never touches (conflict revisions are always kept) |
+| `RACKY_TRASH_DAYS` | 30 | notes in the trash longer than this are deleted for good with their attachment files, daily; 0 = never |
 | `RACKY_PUBLIC_URL` | | e.g. `https://notes.sgiu.net` |
 | `RACKY_WEB_DIR` | `web/dist` if built (`/app/web` in Docker) | built web app to serve; SPA fallback for every non-API path |
 | `RACKY_DEV_USER` | | dev only, signs every anonymous request in as this user |
@@ -141,7 +145,9 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 3. If the response has `conflict: true`, the server kept this edit and the other one is in history.
    Show a small "edited elsewhere, see history" notice.
 
-Known gap: if a user loses access to a shared notebook, devices are not told to remove it.
+4. Dropping what you can't read any more: the last page carries `access` (notebooks + directly shared notes you can
+   read now; drop the rest), and every page carries `gone` (note ids from `note_tombstones`: purged from the trash, or
+   moved out of a notebook you can read into one you can't). `web/src/offline.ts` applies both.
 
 ## Status
 

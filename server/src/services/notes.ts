@@ -177,12 +177,43 @@ function claimAttachments(ctx: Ctx, noteId: string, userId: string, content: str
   for (const id of new Set(ids)) upd.run(noteId, id, userId);
 }
 
+/**
+ * Store a revision. Quick follow-up edits (same person, same source, nothing in between, within
+ * RACKY_REVISION_MERGE_MINUTES of the revision's first edit) update the latest revision instead of
+ * adding one: live editing saves every few seconds, which would otherwise fill history with
+ * near-copies. Conflicts, restores and the first version are never merged, so history keeps
+ * every losing text and the original.
+ */
 function addRevision(ctx: Ctx, n: { id: string; version: number; title: string; content: string }, userId: string, source: Source, conflict = false) {
+  const ts = now();
+  const windowMs = (ctx.config.revisionMergeMinutes ?? 0) * 60_000;
+  if (!conflict && windowMs > 0 && source !== "restore") {
+    const last = ctx.db
+      .prepare("SELECT id, version, edited_by, source, conflict, created_at, started_at FROM note_revisions WHERE note_id = ? ORDER BY version DESC LIMIT 1")
+      .get(n.id) as { id: number; version: number; edited_by: string | null; source: string; conflict: number; created_at: string; started_at: string | null } | undefined;
+    if (
+      last && last.version > 1 && last.version === n.version - 1 && !last.conflict &&
+      last.edited_by === userId && last.source === source &&
+      Date.now() - Date.parse(last.started_at ?? last.created_at) < windowMs
+    ) {
+      ctx.db
+        .prepare("UPDATE note_revisions SET version = ?, title = ?, content = ?, created_at = ?, started_at = ? WHERE id = ?")
+        .run(n.version, n.title, n.content, ts, last.started_at ?? last.created_at, last.id);
+      return;
+    }
+  }
   ctx.db
     .prepare(
-      "INSERT INTO note_revisions (note_id, version, title, content, edited_by, source, conflict, created_at) VALUES (?,?,?,?,?,?,?,?)",
+      "INSERT INTO note_revisions (note_id, version, title, content, edited_by, source, conflict, created_at, started_at) VALUES (?,?,?,?,?,?,?,?,?)",
     )
-    .run(n.id, n.version, n.title, n.content, userId, source, conflict ? 1 : 0, now());
+    .run(n.id, n.version, n.title, n.content, userId, source, conflict ? 1 : 0, ts, ts);
+}
+
+/** Devices that can read `notebookId` learn on their next sync that this note left it (see sync.ts). */
+export function addTombstone(ctx: Ctx, noteId: string, notebookId: string) {
+  ctx.db
+    .prepare("INSERT INTO note_tombstones (note_id, notebook_id, seq, at) VALUES (?,?,?,?) ON CONFLICT(note_id, notebook_id) DO UPDATE SET seq = excluded.seq, at = excluded.at")
+    .run(noteId, notebookId, nextSeq(ctx.db), now());
 }
 
 /**
@@ -345,6 +376,8 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
         note.id,
       );
     if (moved) {
+      // People who could read the old notebook but not the new one must drop it from their devices.
+      addTombstone(ctx, note.id, note.notebook_id);
       const kids = ctx.db.prepare("SELECT id FROM notes WHERE parent_id = ?").all(note.id) as { id: string }[];
       const upd = ctx.db.prepare("UPDATE notes SET parent_id = NULL, seq = ? WHERE id = ?");
       for (const k of kids) upd.run(nextSeq(ctx.db), k.id);

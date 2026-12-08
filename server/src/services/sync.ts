@@ -35,9 +35,19 @@ export function pullChanges(ctx: Ctx, actor: Actor, since: number, limit = 500) 
   if (noteMore) cursor = Math.min(cursor, notes[notes.length - 1]!.seq);
 
   const more = nbMore || noteMore;
+  // Notes that left a notebook this person can read (purged from the trash, or moved somewhere they
+  // can't follow) and that they can't read any more: devices drop these ids.
+  const gone = (ctx.db
+    .prepare(
+      `SELECT t.note_id AS id FROM note_tombstones t WHERE t.seq > ? AND t.seq <= ?
+         AND t.notebook_id IN (SELECT id FROM notebooks WHERE owner_id = ? OR id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?))
+         AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.id = t.note_id AND ${READABLE_NOTE_SQL()})`,
+    )
+    .all(since, cursor, ...readableBinds(actor), ...readableNoteBinds(actor)) as { id: string }[]).map((r) => r.id);
   return {
     notebooks: withSidebar(ctx, actor, notebooks.filter((n) => n.seq <= cursor).map((n) => notebookView(n, roleFor(ctx, actor, n)))),
     notes: notes.filter((n) => n.seq <= cursor).map((n) => noteView(ctx, n)),
+    gone,
     cursor,
     more,
     // On the last page: everything this person can read now, so devices can drop what was unshared.

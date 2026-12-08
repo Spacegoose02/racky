@@ -74,7 +74,10 @@ Saves to the same note by the same person within 10 minutes are one entry with a
 |---|---|---|
 | POST | `/admin/backup` | snapshot now |
 | POST | `/admin/backups/:name/restore` | put a snapshot back in place (no restart). The current database is saved first as `racky-<time>-before-restore.db`, so a restore can be undone |
-The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: everything you can read now.
+The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: everything you can read now. Drop local
+notebooks that aren't in `access.notebooks` and their notes (unless shared directly, `access.sharedNotes`).
+Every page also has `gone: [noteId]`: notes that left a notebook you can read and that you can't read any more
+(purged from the trash, or moved into a notebook you can't read). Drop them too.
 
 ## Account
 | GET | `/me` | current user, `via` (proxy/token/dev), `scope` |
@@ -106,6 +109,10 @@ The last page of `GET /sync` includes `access: { notebooks, sharedNotes }`: ever
 | POST | `/notes/:id/history/:version/restore` | makes a new version with that text |
 
 Optional header `X-Racky-Source: web | sync | mcp | import` is recorded in history.
+Quick edits by the same person from the same source (within `RACKY_REVISION_MERGE_MINUTES`, default 5) update the
+latest revision instead of adding one, so version numbers in history can skip. Conflicts, restores and version 1 are
+never merged. History older than `RACKY_REVISION_KEEP_DAYS` (30) is thinned to one revision per day; the newest
+`RACKY_REVISION_KEEP_LAST` (50) of each note and every conflict are always kept.
 Title defaults to the first line. `#tags` are read from the content (`#work/racky` is nested under `#work`).
 
 ## Agent files (plain markdown)

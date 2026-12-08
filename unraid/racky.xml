@@ -26,6 +26,7 @@
   <Config Name="Backup every (hours)" Target="RACKY_BACKUP_INTERVAL_HOURS" Default="24" Mode="" Description="0 turns backups off" Type="Variable" Display="advanced" Required="false" Mask="false">24</Config>
   <Config Name="Backups to keep" Target="RACKY_BACKUP_KEEP" Default="14" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">14</Config>
   <Config Name="Allowed private hosts" Target="RACKY_ALLOW_PRIVATE_URLS" Default="" Mode="" Description="Comma-separated hostnames on your network that repo sources and Raccboard may reach (e.g. a LAN Forgejo)" Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Trash kept (days)" Target="RACKY_TRASH_DAYS" Default="30" Mode="" Description="Notes in the trash longer than this are deleted for good. 0 = never" Type="Variable" Display="advanced" Required="false" Mask="false">30</Config>
   <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
   <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
 </Container>

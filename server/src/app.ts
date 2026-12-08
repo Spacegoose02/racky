@@ -39,6 +39,7 @@ import * as CAP from "./services/capture.js";
 import * as BOT from "./services/bots.js";
 import * as ASK from "./services/ask.js";
 import * as LIVE from "./services/live.js";
+import * as HK from "./services/housekeeping.js";
 import { seedDemo } from "./demo.js";
 import { streamSSE } from "hono/streaming";
 import { encryptStoredSecrets } from "./secrets.js";
@@ -73,8 +74,10 @@ export function createApp(ctx: Ctx) {
   // Read text out of attachments that don't have it yet (new install, or tools added since).
   setTimeout(() => void FT.indexFiles(ctx), 3000).unref();
   // Drop audit entries older than RACKY_AUDIT_DAYS, once a day.
+  // Also once a day: thin old history, empty old trash (services/housekeeping.ts).
   AU.pruneAudit(ctx);
-  setInterval(() => AU.pruneAudit(ctx), 86400_000).unref();
+  setTimeout(() => HK.housekeeping(ctx), 10_000).unref();
+  setInterval(() => { AU.pruneAudit(ctx); HK.housekeeping(ctx); }, 86400_000).unref();
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: err.code, message: err.message }, err.status as 400);

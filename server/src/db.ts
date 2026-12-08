@@ -457,6 +457,21 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (user_id, notebook_id)
   );
   `,
+  // 21: history and trash housekeeping. A revision can absorb quick follow-up edits (started_at = its first edit).
+  // note_tombstones tell devices that a note left a notebook they can read: it was purged from the trash, or
+  // moved into a notebook they can't read. Sync sends these ids as "gone".
+  `
+  ALTER TABLE note_revisions ADD COLUMN started_at TEXT;
+  CREATE TABLE note_tombstones (
+    note_id TEXT NOT NULL,
+    notebook_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (note_id, notebook_id)
+  );
+  CREATE INDEX note_tombstones_seq ON note_tombstones(seq);
+  CREATE INDEX notes_trash ON notes(deleted_at) WHERE deleted_at IS NOT NULL;
+  `,
 ];
 
 export function openDb(dbPath: string): DB {
