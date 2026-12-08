@@ -269,8 +269,6 @@ Known rough edges in the web app:
 6. **Tauri 2 apps**: in progress (docs/apps.md). Next: Android share-to-Racky, offline attachments, CI builds of the installers.
 7. ~~Integrations~~ done, including direct OneNote import through Microsoft Graph (docs/onenote.md). Later: Raccboard webhooks for instant status.
 8. ~~Knowledge base~~ done: `[[wiki links]]`, backlinks, `/kb` overview, `[[` autocomplete, MCP `note_links`.
-9. **v0.25 polish** is on branch `polish/v0.25`; rebase it onto the security fixes (both add migrations: renumber
-   migration 21 if needed) before merging.
 
 ## Roadmap (owner asked for all of it, 2026-11-30)
 
