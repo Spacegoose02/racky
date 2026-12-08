@@ -11,7 +11,8 @@ import { api, serverOrigin } from "./api";
  */
 
 export type LiveStatus = "off" | "connecting" | "live" | "reconnecting";
-export interface LivePerson { id: number; name: string; color: string; typing: boolean }
+/** Someone else in the note. `cursor` is where their caret (head) and selection (anchor..head) are in the text. */
+export interface LivePerson { id: number; name: string; color: string; typing: boolean; cursor?: { anchor: number; head: number } }
 
 const COLORS = ["#e0a030", "#4fa3e0", "#d0609a", "#5cc08a", "#a07ae0", "#e07a5f", "#3cb8b0", "#c0c040"];
 const colorFor = (s: string) => COLORS[[...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]!;
@@ -66,6 +67,7 @@ export function useLive(opts: {
   const [canWrite, setCanWrite] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const text = useRef<Y.Text | null>(null);
+  const resolveRef = useRef<() => void>(() => {});
   const provider = useRef<WebsocketProvider | null>(null);
   const o = useRef(opts);
   o.current = opts;
@@ -80,6 +82,29 @@ export function useLive(opts: {
     const t = doc.getText("content");
     let p: WebsocketProvider | null = null;
     let wasLive = false;
+    // Cursors travel as Yjs relative positions, so they stay on the same character as text moves around them.
+    const absolute = (rel: unknown) => {
+      try {
+        const pos = Y.createAbsolutePositionFromRelativePosition(Y.createRelativePositionFromJSON(rel), doc);
+        return pos && pos.type === t ? pos.index : null;
+      } catch { return null; }
+    };
+    const resolvePeople = () => {
+      if (!p) return;
+      const list: LivePerson[] = [];
+      p.awareness.getStates().forEach((st, id) => {
+        if (id === doc.clientID || !st.user) return;
+        const c = st.cursor as { anchor?: unknown; head?: unknown } | undefined;
+        const anchor = c?.anchor ? absolute(c.anchor) : null;
+        const head = c?.head ? absolute(c.head) : null;
+        list.push({
+          id, name: String(st.user.name ?? "Someone"), color: String(st.user.color ?? "#888"), typing: !!st.user.typing,
+          ...(anchor !== null && head !== null ? { cursor: { anchor, head } } : {}),
+        });
+      });
+      setPeople(list);
+    };
+    resolveRef.current = resolvePeople;
 
     const fallback = () => {
       if (stopped) return;
@@ -136,14 +161,7 @@ export function useLive(opts: {
           setTimeout(() => { if (!stopped && provider.current === me) me.connect(); }, wait);
         }).catch(() => fallback());
       });
-      p.awareness.on("change", () => {
-        const list: LivePerson[] = [];
-        p!.awareness.getStates().forEach((st, id) => {
-          if (id === doc.clientID || !st.user) return;
-          list.push({ id, name: String(st.user.name ?? "Someone"), color: String(st.user.color ?? "#888"), typing: !!st.user.typing });
-        });
-        setPeople(list);
-      });
+      p.awareness.on("change", () => resolvePeople());
       giveUp = setTimeout(() => { giveUp = undefined; if (!wasLive) fallback(); }, 8000);
     }).catch(() => {
       // Older server, encrypted note, or offline: plain saving.
@@ -154,6 +172,7 @@ export function useLive(opts: {
       if (tr.origin === LOCAL || !text.current) return;
       const delta = ev.delta as { retain?: number; insert?: unknown; delete?: number }[];
       o.current.onRemote(t.toString(), (pos) => mapThrough(delta, pos));
+      resolvePeople();
     });
 
     return () => {
@@ -164,6 +183,7 @@ export function useLive(opts: {
       doc.destroy();
       provider.current = null;
       text.current = null;
+      resolveRef.current = () => {};
       setStatus("off");
       setPeople([]);
     };
@@ -180,8 +200,21 @@ export function useLive(opts: {
     p.awareness.setLocalStateField("user", { name: o.current.me, color: colorFor(o.current.me), typing: true });
     clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => provider.current?.awareness.setLocalStateField("user", { name: o.current.me, color: colorFor(o.current.me), typing: false }), 1500);
+    resolveRef.current(); // others' cursors move with the text
     return true;
   };
 
-  return { status, people, canWrite, push, live: status === "live" || status === "reconnecting" };
+  /** Tell the others where this person's caret and selection are (null = not in the editor). */
+  const lastCursor = useRef("");
+  const setCursor = (sel: { anchor: number; head: number } | null) => {
+    const t = text.current, p = provider.current;
+    if (!t || !p) return;
+    const key = sel ? `${sel.anchor}:${sel.head}:${t.length}` : "";
+    if (key === lastCursor.current) return;
+    lastCursor.current = key;
+    const rel = (i: number) => Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(t, Math.max(0, Math.min(i, t.length))));
+    p.awareness.setLocalStateField("cursor", sel ? { anchor: rel(sel.anchor), head: rel(sel.head) } : null);
+  };
+
+  return { status, people, canWrite, push, setCursor, live: status === "live" || status === "reconnecting" };
 }

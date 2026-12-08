@@ -848,3 +848,9 @@ label.check input { width: auto; min-width: 0 !important; }
 /* Markdown shown as plain text while the renderer chunk loads */
 .md-plain { white-space: pre-wrap; opacity: .75; }
 .page-loading { min-height: 50vh; }
+
+/* Live editing: other people's carets and selections drawn over the editor (LiveCursors.tsx) */
+.editor-wrap { position: relative; min-height: 0; height: 100%; }
+.live-cursors { position: absolute; pointer-events: none; overflow: hidden; color: transparent; border-style: solid; border-color: transparent; background: none; margin: 0; }
+.live-caret { position: relative; border-left: 2px solid; margin: 0 -1px; }
+.live-caret-name { position: absolute; bottom: 100%; left: -2px; color: #fff; font: 600 10px/1.5 system-ui, sans-serif; padding: 0 4px; border-radius: 3px 3px 3px 0; white-space: nowrap; opacity: .9; }

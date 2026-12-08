@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLive } from "../live";
+import { LiveCursors } from "../components/LiveCursors";
 import { RaccboardCards } from "../components/RaccboardCards";
 import { ShareLinks } from "../components/ShareLinks";
 import { LockButton, UnlockCard, useKeysVersion } from "../components/Unlock";
@@ -153,6 +154,11 @@ export function NotePage() {
   }, [save, state, live.status]);
 
   const edit = (v: string) => { setContent(v); if (!live.push(v)) setState("dirty"); };
+  // Others in the note see where this person's caret and selection are (live editing).
+  const shareCursor = (el: HTMLTextAreaElement) => {
+    const back = el.selectionDirection === "backward";
+    live.setCursor({ anchor: back ? el.selectionEnd : el.selectionStart, head: back ? el.selectionStart : el.selectionEnd });
+  };
   const { handlers, uploading, dragging, pick } = useUploads(ref, content, edit, { noteId: note?.id, onError: toast });
   const wiki = useSuggest(ref, content, edit, { selfId: note?.id, slash: true, onAction: pick });
 
@@ -231,13 +237,14 @@ export function NotePage() {
         <input className="title-input" value={title} readOnly={readOnly} placeholder="Title" onChange={(e) => { setTitle(e.target.value); setState("dirty"); }} />
         <div className={`editor-panes mode-${readOnly ? "preview" : mode}`}>
           {!readOnly && mode !== "preview" && (
+            <div className="editor-wrap">
             <textarea
               ref={ref}
               className={`editor-text ${dragging ? "dragging" : ""}`}
               value={content}
               onChange={(e) => { edit(e.target.value); wiki.update(e.target); }}
-              onSelect={(e) => wiki.update(e.currentTarget)}
-              onBlur={() => setTimeout(wiki.close, 150)}
+              onSelect={(e) => { wiki.update(e.currentTarget); shareCursor(e.currentTarget); }}
+              onBlur={() => { setTimeout(wiki.close, 150); live.setCursor(null); }}
               spellCheck
               placeholder="Write in markdown. Type / for blocks (callouts, toggles, columns, tables…). Paste or drop images and files."
               {...handlers}
@@ -253,6 +260,8 @@ export function NotePage() {
                 }
               }}
             />
+            {live.live && <LiveCursors textarea={ref} text={content} people={live.people} />}
+            </div>
           )}
           {(readOnly || mode !== "write") && (
             <div className="editor-preview">
