@@ -13,6 +13,9 @@ import { preloadMarkdown } from "./components/Markdown";
 applyTheme();
 void loadRememberedKeys();
 if (isApp) void import("./appBridge").then((m) => m.installAppBridge());
+// Browser only: the service worker keeps the app shell, so Racky opens offline (public/sw.js).
+else if (import.meta.env.PROD && "serviceWorker" in navigator && !window.__RACKY_SITE__)
+  addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => {}));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

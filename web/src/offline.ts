@@ -234,7 +234,12 @@ function findTitle(notes: Note[], nbs: Notebook[], title: string, from?: string)
   return hits[0] ? target(hits[0]) : null;
 }
 export { local as offlineRead };
-export const saveMe = (m: { user: User; via: string; scope: string }) => meta.set("me", m);
+/** Remember who this copy belongs to. Someone else signed in on this device: forget the last person's copy first. */
+export async function saveMe(m: { user: User; via: string; scope: string }) {
+  const prev = await meta.get<{ user: User }>("me");
+  if (prev && prev.user.id !== m.user.id) await clearOffline();
+  await meta.set("me", m);
+}
 /** Keep a note the server just returned (e.g. after opening it). */
 export async function remember(notes: Note[]) {
   const full = notes.filter((n) => n.content !== undefined);

@@ -760,7 +760,7 @@ export function createApp(ctx: Ctx) {
         const pre = precompressed(file, c.req.header("accept-encoding"));
         return c.body(Readable.toWeb(fs.createReadStream(pre?.path ?? file)) as ReadableStream, 200, {
           "Content-Type": type,
-          "Cache-Control": immutable ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          "Cache-Control": immutable ? "public, max-age=31536000, immutable" : rel === "sw.js" ? "no-cache" : "public, max-age=300",
           Vary: "Accept-Encoding",
           ...(pre ? { "Content-Encoding": pre.encoding, "Content-Length": String(fs.statSync(pre.path).size) } : {}),
         });

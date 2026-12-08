@@ -358,8 +358,14 @@ const net = {
     request<void>("DELETE", `/notebooks/${encodeURIComponent(nb)}/versions/${encodeURIComponent(label)}`),
 };
 
-/** True when this device keeps an offline copy (always in the apps; opt-in in a browser). */
-export const offlineEnabled = isApp || localStorage.getItem("racky.offline") === "1";
+/**
+ * True when this device keeps an offline copy: always in the apps; in a browser when Racky is installed as an
+ * app (unless turned off) or turned on in Settings > This device. Takes effect on the next load.
+ */
+export const offlineChoice = () => localStorage.getItem("racky.offline") as "1" | "0" | null;
+export const installedPwa = () =>
+  typeof matchMedia !== "undefined" && (matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true);
+export const offlineEnabled = isApp || offlineChoice() === "1" || (offlineChoice() !== "0" && installedPwa());
 
 const syncNet: Net = {
   sync: (since) => request("GET", "/sync" + qs({ since, limit: 500 }), undefined, { headers: { "X-Racky-Source": "sync" } }),

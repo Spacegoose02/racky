@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, auth, formatBytes, serverOrigin, signOutDevice, timeAgo, type Backup, type Prefs, type Template, type Token, canWrite } from "../api";
+import { api, auth, formatBytes, installedPwa, offlineChoice, offlineEnabled, serverOrigin, signOutDevice, timeAgo, type Backup, type Prefs, type Template, type Token, canWrite } from "../api";
 import { ActivityList } from "../components/ShareLinks";
 import { useStore } from "../store";
 import { Icon } from "../components/Icon";
@@ -9,6 +9,8 @@ import { AiSettings, DemoContent } from "../components/AiSettings";
 import { UserAdmin, YourAccount } from "../components/Accounts";
 import { OneNoteImport, ServerSettings } from "../components/OneNoteImport";
 import { THEMES, getTheme, setTheme, type ThemeId } from "../theme";
+import { isApp } from "../platform";
+import { clearOffline } from "../offline";
 
 export function SettingsPage() {
   const { me, via, toast } = useStore();
@@ -38,7 +40,7 @@ export function SettingsPage() {
         <h2>Account</h2>
         <p>{me?.displayName || me?.username} {me?.email && <span className="muted">· {me.email}</span>} {me?.isAdmin && <span className="chip small">admin</span>}</p>
         {via === "session" && (
-          <p className="muted small">Signed in with your Racky password. <button className="link-btn" onClick={async () => { await api.logout(); location.reload(); }}>Sign out</button></p>
+          <p className="muted small">Signed in with your Racky password. <button className="link-btn" onClick={async () => { await signOutDevice(); location.reload(); }}>Sign out</button></p>
         )}
         {auth.token && (
           <p className="muted small">Signed in with an API token on this device. <button className="link-btn" onClick={async () => { await signOutDevice(); location.reload(); }}>Sign out</button></p>
@@ -46,6 +48,7 @@ export function SettingsPage() {
       </section>
 
       <Appearance />
+      {!isApp && <ThisDevice />}
       <DailySettings />
 
       <YourAccount />
@@ -264,6 +267,32 @@ function DailySettings() {
 }
 
 /** Theme picker. The choice is kept on this device. */
+/** Browser only (the apps always keep a copy): an offline copy of your notes in this browser. */
+function ThisDevice() {
+  const [on, setOn] = useState(offlineEnabled);
+  const change = async (next: boolean) => {
+    localStorage.setItem("racky.offline", next ? "1" : "0");
+    if (!next) await clearOffline().catch(() => {});
+    setOn(next);
+    location.reload();
+  };
+  return (
+    <section className="card pad">
+      <h2>This device</h2>
+      <label className="check">
+        <input type="checkbox" checked={on} onChange={(e) => void change(e.target.checked)} />
+        Keep an offline copy of my notes in this browser
+      </label>
+      <p className="muted small">
+        Racky then opens and shows your notes without a connection, and changes made offline are sent when you're back.
+        {installedPwa() ? " It's on by default because Racky is installed as an app here." : " Installing Racky as an app (browser menu > Install) turns it on too."}
+        {" "}Only use it on your own device. Signing out removes the copy.
+        {offlineChoice() === "0" && installedPwa() && " (Turned off for this installed app.)"}
+      </p>
+    </section>
+  );
+}
+
 function Appearance() {
   const [theme, set] = useState<ThemeId>(getTheme);
   return (
