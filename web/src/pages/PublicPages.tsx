@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, timeAgo, type Note, type PublicSite, type Site } from "../api";
 import { applyTheme } from "../theme";
 import { Markdown } from "../components/Markdown";
@@ -23,6 +23,7 @@ export function PublicPage() {
   const root = `${base}${label ? `/v/${label}` : ""}`;
   const { status } = useStore();
   const nav = useNavigate();
+  const loc = useLocation();
   // undefined = loading, null = not public
   const [book, setBook] = useState<PublicSite | null | undefined>(undefined);
   const [page, setPage] = useState<Note | null>(null);
@@ -77,6 +78,8 @@ export function PublicPage() {
     const hit = book?.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low));
     return `${root}/${hit ? hit.slug : slugify(low)}`;
   };
+  // #tags search this site (the signed-in tag view means nothing to visitors).
+  const tagHref = (tag: string) => `${loc.pathname}?q=${encodeURIComponent("#" + tag)}`;
   const versions = book?.versions ?? [];
   const pickVersion = (v: string) => {
     const here = page?.slug && page.id !== landing?.id ? `/${page.slug}` : "";
@@ -125,10 +128,10 @@ export function PublicPage() {
           </div>
         )}
         {page && showLanding ? (
-          <Landing page={page} notes={book!.notes} root={root} siteTitle={siteTitle} wikiHref={wikiHref} />
+          <Landing page={page} notes={book!.notes} root={root} siteTitle={siteTitle} wikiHref={wikiHref} tagHref={tagHref} />
         ) : page ? (
           <article>
-            <Markdown wikiHref={wikiHref}>{withTitleHeading(page.content ?? "", page.title)}</Markdown>
+            <Markdown wikiHref={wikiHref} tagHref={tagHref}>{withTitleHeading(page.content ?? "", page.title)}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
         ) : book && book.notes.length === 0 ? (
@@ -136,7 +139,7 @@ export function PublicPage() {
         ) : (
           <p className="muted">Loading…</p>
         )}
-        {site?.footer && <footer className="docs-footer"><Markdown>{site.footer}</Markdown></footer>}
+        {site?.footer && <footer className="docs-footer"><Markdown tagHref={tagHref}>{site.footer}</Markdown></footer>}
       </main>
       <aside className="docs-toc">
         {toc.length > 1 && (
@@ -152,7 +155,8 @@ export function PublicPage() {
 
 /** Search box for a public site. "/" focuses it, like most doc sites. */
 function SiteSearch({ nb, version, root }: { nb: string; version?: string; root: string }) {
-  const [q, setQ] = useState("");
+  const [params, setParams] = useSearchParams();
+  const [q, setQ] = useState(() => params.get("q") ?? "");
   const [hits, setHits] = useState<{ slug: string; title: string; snippet: string }[] | null>(null);
   const [sel, setSel] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
@@ -165,6 +169,14 @@ function SiteSearch({ nb, version, root }: { nb: string; version?: string; root:
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
+  // A #tag on a page links here with ?q=#tag: search for it.
+  const asked = params.get("q");
+  useEffect(() => {
+    if (asked === null) return;
+    setQ(asked);
+    ref.current?.focus();
+    setParams((p) => { p.delete("q"); return p; }, { replace: true });
+  }, [asked, setParams]);
   useEffect(() => {
     if (!q.trim()) { setHits(null); return; }
     const t = setTimeout(() => api.publicSearch(nb, q, version).then((r) => { setHits(r.results); setSel(0); }).catch(() => setHits([])), 150);

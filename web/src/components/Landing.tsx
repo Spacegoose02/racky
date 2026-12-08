@@ -55,8 +55,10 @@ function Headline({ text }: { text: string }) {
 
 const sourceLabel = (url: string) => (/github\.com/i.test(url) ? "GitHub" : /gitlab/i.test(url) ? "GitLab" : "Source code");
 
-export function Landing({ page, notes, root, siteTitle, wikiHref }: {
+export function Landing({ page, notes, root, siteTitle, wikiHref, tagHref = () => null }: {
   page: Note; notes: (Note & { description?: string })[]; root: string; siteTitle: string; wikiHref: (t: string) => string;
+  /** Where a #tag goes on this public page (default: a plain chip). */
+  tagHref?: (tag: string) => string | null;
 }) {
   const { props, body } = parseLanding(page.content ?? "");
   const headline = props.headline || siteTitle;
@@ -104,7 +106,7 @@ export function Landing({ page, notes, root, siteTitle, wikiHref }: {
           <div className="landing-kicker">About</div>
           <h2>{props.about || `What is ${name}?`}</h2>
           <div className="landing-about-row">
-            {body && <div className="landing-about-text"><Markdown wikiHref={wikiHref}>{body}</Markdown></div>}
+            {body && <div className="landing-about-text"><Markdown wikiHref={wikiHref} tagHref={tagHref}>{body}</Markdown></div>}
             {stats.length > 0 && (
               <div className="landing-stats">
                 {stats.map((s, i) => <div key={i} className="landing-stat"><b>{s.value}</b><small>{s.label}</small></div>)}

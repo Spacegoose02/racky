@@ -77,7 +77,7 @@ export function SharePage() {
               const low = t.toLowerCase();
               const hit = view?.kind === "notebook" ? view.notes.find((n) => n.title.toLowerCase() === low || n.slug === slugify(low)) : undefined;
               return hit ? `${base}/${hit.slug}` : "#";
-            }}>{page.content ?? ""}</Markdown>
+            }} tagHref={() => null}>{page.content ?? ""}</Markdown>
             <p className="muted small docs-updated">Updated {timeAgo(page.updatedAt)}</p>
           </article>
         ) : view?.kind === "notebook" && !view.notes.length ? (
