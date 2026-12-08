@@ -1,0 +1,61 @@
+# Publishes the Racky server image to GitHub's registry:
+#   ghcr.io/spacegoose02/racky:main     every push to main
+#   ghcr.io/spacegoose02/racky:latest   every push to main
+#   ghcr.io/spacegoose02/racky:0.24.0   every v* tag (and :0.24)
+#   ghcr.io/spacegoose02/racky:sha-xxxxxxx
+# The Forgejo CI (.forgejo/workflows/ci.yml) still publishes git.sgiu.net/underwood02/racky.
+# New GHCR packages start private: make it public once under
+# github.com/users/Spacegoose02/packages/container/racky/settings so Unraid can pull it without a login.
+name: image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/spacegoose02/racky
+          tags: |
+            type=ref,event=branch
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+          labels: |
+            org.opencontainers.image.title=Racky
+            org.opencontainers.image.description=Self-hosted notes, docs and knowledge base
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
