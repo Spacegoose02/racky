@@ -52,10 +52,12 @@ Total, =SUM(B2:B3), , =SUM(D2:D3)
 
 Click a cell to edit it; formulas start with `=` and work like Excel (`SUM`, `AVERAGE`, `IF`,
 `ROUND`, `SUMIF`, `CONCAT` and about 30 more). Buttons add and remove rows and columns, and you can paste
-cells straight from Excel or Google Sheets. In the file it stays plain text, so it exports and
+cells straight from Excel or Google Sheets. **Sort ↑** and **Sort ↓** sort the rows by the selected
+cell's column (the header row stays on top). **B**, *I*, **Align** and **Number format** (currency,
+percent, decimals) style the selected cell, or its whole column when **Column** is ticked. In the file it stays plain text, so it exports and
 syncs like any note.
 
-![A spreadsheet in a note](images/spreadsheet.png)
+![A spreadsheet in a note, with the sort and format buttons](images/spreadsheet.png)
 
 More on sheets, callouts, columns and the `/` menu: [writing.md](../writing.md).
 

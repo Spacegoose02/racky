@@ -67,7 +67,9 @@ Saved memos appear in the stream. Tick their to-do boxes right there.
 ## On a phone
 
 The web app works on a phone: the sidebar slides out from the ☰ button. For offline use, install
-the [Android app](apps-and-capture.md#desktop-and-android-apps).
+the [Android app](apps-and-capture.md#desktop-and-android-apps), or install Racky from the browser
+menu (**Install** or **Add to Home screen**), which keeps an offline copy too
+(see [Offline in the browser](apps-and-capture.md#offline-in-the-browser)).
 
 ![Racky on a phone](images/phone.png)
 

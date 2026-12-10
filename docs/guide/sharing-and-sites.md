@@ -28,6 +28,9 @@ with you appear under **Shared with me** in the sidebar.
 **Share links** (also in Notebook settings) give read access to anyone holding the link, without
 an account. They can expire and can be revoked at any time.
 
+When you paste a link to a public page or a shared notebook into a chat app or social site, it
+shows a preview card with the page's title and a short summary.
+
 ## Comments and mentions
 
 Select text in a note and open **comments** to comment on that passage, or comment on the whole
@@ -37,12 +40,13 @@ that person in their **Inbox**.
 ## Public doc sites
 
 A public notebook is also a website at `https://<your-racky>/<notebook>`, with a page menu,
-contents, search and light and dark modes. Visitors don't need an account.
+contents, search and light and dark modes. Visitors don't need an account. Clicking a `#tag` on a
+public page searches that site for it.
 
 ![A public doc site](images/public-site.png)
 
 In **Notebook settings > Doc site** you can give it a title, an emoji logo, a theme, a home page,
-a footer and its own domain (for example `docs.example.com`). **Publish** freezes the pages as a
+a footer and, if you're an admin, its own domain (for example `docs.example.com`). **Publish** freezes the pages as a
 version such as `2026.12`; readers can switch versions from the menu at the top.
 **View as site** on any notebook previews how it would look.
 

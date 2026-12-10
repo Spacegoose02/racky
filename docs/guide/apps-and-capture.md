@@ -22,6 +22,14 @@ Desktop extras: closing the window keeps Racky in the tray, **Ctrl+Alt+N** opens
 from anywhere, and the window remembers its size and place. On Android, **Share to Racky** from
 any app drops the text or link into a new memo.
 
+## Offline in the browser
+
+The web app can keep an offline copy too. It's off by default, because the copy stays in that
+browser. Turn it on for a device you own in **Settings > This device** ("Keep an offline copy
+of my notes in this browser"). It's on automatically when you install Racky as an app from the
+browser menu (**Install** on desktop, **Add to Home screen** on a phone). Signing out removes
+the copy.
+
 ## Capture from anywhere
 
 Everything captured goes into one notebook, chosen in **Settings > Capture** (by default a
