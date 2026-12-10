@@ -257,6 +257,8 @@ Done (polish, v0.25.0):
 - User guide brought up to v0.25.0 (offline in the browser, sign out everywhere, housekeeping, upgrade checklist in
   `docs/guide/admin.md`); `settings.png` and `spreadsheet.png` retaken with the demo content (Chrome headless, 1360 px @2x)
 
+Done (v0.25.1): user guide updated for v0.25.0; version bump only, no code changes.
+
 Known rough edges in the web app:
 - Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).
 
