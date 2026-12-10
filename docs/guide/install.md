@@ -105,5 +105,8 @@ The full list is in [Handoff.md](../../Handoff.md#settings).
 | `RACKY_ALLOW_PRIVATE_URLS` | Hostnames on your network that repo sources, Raccboard and chat links may reach, e.g. `git.lan` (others on private addresses are refused) |
 | `RACKY_SECRET_KEY` | Key for stored tokens and API keys (32 bytes, hex or base64). Unset: Racky makes `secret.key` in the data folder; back it up with the database |
 | `RACKY_MAX_IMPORT_BYTES` | Largest notebook import (200 MB) |
+| `RACKY_PROXY_CREATE_USERS` | With Tinyauth: give a new Tinyauth user a Racky account automatically (default `false`) |
+| `RACKY_TRASH_DAYS` | Days a note stays in the trash before it's deleted for good (30; 0 = never) |
+| `RACKY_REVISION_KEEP_DAYS` | History older than this is thinned to one version per day (30; 0 = keep all) |
 
 Next: [First steps](first-steps.md).

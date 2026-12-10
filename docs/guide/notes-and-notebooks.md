@@ -20,10 +20,13 @@ Click any note (or the pencil on a memo) to open the editor.
 - **Write / Split / Preview** at the top switch between the markdown text, both side by side,
   and the finished page.
 - It saves by itself as you type. People who have the same note open edit it together live,
-  so nobody's changes get lost.
+  so nobody's changes get lost. You see where the others are: each person's cursor and
+  selection shows in their own colour, with their name.
 - The toolbar adds emoji, attaches files, records a voice note, exports (print or PDF, Word,
   Markdown), opens **comments** (select text first to comment on it) and **history**.
-- **History** keeps every version. Open it to compare and restore an older one.
+- **History** keeps earlier versions. Open it to compare and restore an older one. Quick edits
+  by the same person within a few minutes count as one version, and history older than 30 days
+  is thinned to one version per day (the newest 50 of each note are always kept).
 - The **details** panel (the `···` button) sets the notebook, type, visibility, the parent page
   ("Inside page"), the address used in links, and pinning. It also shows links to and from the
   page and who it's shared with.
@@ -61,7 +64,13 @@ The full list with examples is in [writing.md](../writing.md).
 
 ## Deleting and restoring
 
-Deleting a note moves it to the **Trash**, from where you can restore it. Deletions also reach
-your other devices.
+Deleting a note moves it to the **Trash**, from where you can restore it. After 30 days in the
+trash a note is deleted for good, with its attached files (an admin can change this with
+`RACKY_TRASH_DAYS`). Deletions also reach your other devices.
+
+## Attachments
+
+Pictures, video, audio and PDFs open right in the browser. Any other file (a zip, a Word file, a
+script) downloads instead of opening, which keeps a shared file from running in Racky's page.
 
 Next: [Finding things](finding-things.md).

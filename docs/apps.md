@@ -108,4 +108,5 @@ the queue is replayed in order with client-made note ids and `baseVersion`, edit
 note are folded together, and notes with unsent edits are not overwritten by incoming sync.
 Attachments are cached in the `files` store (they never change, so it's cache-first); after each
 sync, pictures referenced by notes are fetched in the background within a size budget.
-In a browser the offline copy is off unless `localStorage["racky.offline"] = "1"`.
+In a browser the offline copy is off unless the user turns it on in **Settings > This device**
+(stored as `localStorage["racky.offline"] = "1"`) or Racky runs as an installed app (PWA).

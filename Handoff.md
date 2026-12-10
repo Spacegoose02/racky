@@ -254,6 +254,8 @@ Done (polish, v0.25.0):
 - Live cursors, passphrase change + encrypted files, sheet sort + formatting (see the roadmap items)
 - The browser keeps an offline copy when installed as an app (or switched on in Settings > This device); the service
   worker precaches the app shell from a list built by `vite.config.ts`
+- User guide brought up to v0.25.0 (offline in the browser, sign out everywhere, housekeeping, upgrade checklist in
+  `docs/guide/admin.md`); `settings.png` and `spreadsheet.png` retaken with the demo content (Chrome headless, 1360 px @2x)
 
 Known rough edges in the web app:
 - Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).

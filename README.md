@@ -27,8 +27,8 @@
   Nothing is locked in.
 - **Yours.** Runs on your own server (made for Unraid, works anywhere Docker does), with
   backups, an audit log and optional end-to-end encrypted notebooks.
-- **Works offline.** The desktop and Android apps keep a copy of your notes and sync when
-  they're back online.
+- **Works offline.** The desktop and Android apps, and Racky installed from the browser, keep a
+  copy of your notes and sync when they're back online.
 - **Friendly to AI.** Ask questions of your own notes, and let agents like Claude read and
   write notes through the built-in MCP server.
 
