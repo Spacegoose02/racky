@@ -53,6 +53,7 @@ server/            Node API server
   src/services/    business logic, shared by routes, CLI and the MCP server
   src/services/sources.ts    GitHub/Forgejo repo docs -> notebook sync (scheduled)
   src/services/transfer.ts   notebook zip export, markdown/zip/Obsidian/OneNote import
+  src/services/linkImport.ts import from a GitHub/Forgejo link or another Racky
   src/services/raccboard.ts  Raccboard card links (both ways)
   src/mcp.ts       MCP server (/mcp): 14 tools over services, one server per request
   src/backup.ts    scheduled SQLite snapshots
@@ -150,6 +151,12 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
    moved out of a notebook you can read into one you can't). `web/src/offline.ts` applies both.
 
 ## Status
+
+Done (v0.28.0, import from a link):
+- Notebook settings and a new notebook's "Start with files" take a link (`POST /notebooks/:id/import-link`, `services/linkImport.ts`): a GitHub file, folder or whole repo (github.com tree/blob/raw links, raw.githubusercontent.com, branches with slashes), the same on Forgejo/Gitea (`/src/branch/…`), or a public page, notebook, doc-site domain or share link on another Racky. Markdown becomes notes through the same code as a zip import (`importFileMap` in transfer.ts), so re-importing a link updates the same notes
+- Pictures the notes show (relative, same-repo `blob/…?raw=true`, other sites) and linked PDFs/media are downloaded and attached; badges stay live; links to repo files outside the import (code, LICENSE, other folders) point at the forge. From Racky: attachments copied, a page brings its sub-pages (tree kept), links between imported pages point at the copies, encrypted and private pages are skipped
+- Every request goes through `safeFetch` (private addresses refused unless in `RACKY_ALLOW_PRIVATE_URLS`, redirects checked per hop), at most 6 at once, all of it counted against `RACKY_MAX_IMPORT_BYTES`; max 1000 notes and 300 outside pictures per import. An optional token (private repos) is used for that import only, never stored
+- Not supported: encrypted notebooks as the target, signed-in Racky pages (`/nb/…`, use a share link), GitHub wikis
 
 Done (v0.28.0, markdown files dropped into notes):
 - `.md` files picked, dropped or pasted into the note editor or quick capture become notes (sub-pages of the open note; top level from quick capture), linked as `[📄 Title](/n/id)` instead of 📎 downloads. Title: front-matter `title`, else a heading on the first line, else the file name

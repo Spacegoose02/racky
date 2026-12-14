@@ -155,7 +155,9 @@ export function client(ctx: Ctx, s: Pick<SourceRow, "repo" | "kind" | "base_url"
   const get = async (url: string) => {
     const r = await f(url, { headers });
     if (!r.ok) {
-      const hint = r.status === 404 ? " (not found: check the address, branch, or add a token for a private repo)" : r.status === 401 || r.status === 403 ? " (access denied: check the token)" : "";
+      const limited = (r.status === 403 || r.status === 429) && r.headers.get("x-ratelimit-remaining") === "0";
+      const hint = limited ? " (GitHub's hourly limit for requests without a token is used up: add a token, or try again later)"
+        : r.status === 404 ? " (not found: check the address, branch, or add a token for a private repo)" : r.status === 401 || r.status === 403 ? " (access denied: check the token)" : "";
       throw new HttpError(502, "upstream", `${r.status} from ${new URL(url).host}${hint}`);
     }
     return r;
