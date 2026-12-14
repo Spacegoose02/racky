@@ -151,7 +151,7 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
-Done (markdown files dropped into notes, branch `md-files-as-notes`):
+Done (v0.28.0, markdown files dropped into notes):
 - `.md` files picked, dropped or pasted into the note editor or quick capture become notes (sub-pages of the open note; top level from quick capture), linked as `[📄 Title](/n/id)` instead of 📎 downloads. Title: front-matter `title`, else a heading on the first line, else the file name
 - Several uploads finishing in the same frame now go in the order picked (caret kept in a ref until it is placed)
 
@@ -277,6 +277,8 @@ Done (polish, v0.25.0):
 Done (v0.25.1): user guide updated for v0.25.0; version bump only, no code changes.
 
 Done (v0.26.0): multi-file uploads for notebooks and notes (see the top of Status).
+
+Done (v0.28.0): markdown files dropped or picked into a note or quick capture become notes (see the top of Status).
 
 Done (v0.27.0): PDFs as notebooks: an imported PDF becomes an overview note plus a note per page of its text (see the top of Status).
 
