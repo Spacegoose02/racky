@@ -293,6 +293,26 @@ const net = {
       body: file,
       headers: { "Content-Type": file.type || "application/octet-stream" },
     }),
+  /**
+   * Import several files at once (picked, dropped or a whole folder). One .zip or .md goes up as is;
+   * anything else is zipped together here so markdown finds the pictures it links to, and files no
+   * note links to (pictures, PDFs, ...) each become a note of their own.
+   */
+  importFiles: async (notebookId: string, files: File[]): Promise<ImportResult> => {
+    if (files.length === 1 && /\.(zip|md|markdown|txt)$/i.test(files[0]!.name)) return net.importInto(notebookId, files[0]!);
+    const { zipSync } = await import("fflate");
+    const entries: Record<string, [Uint8Array, { level: 0 }]> = {};
+    for (const f of files) {
+      let name = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name || "file";
+      for (let i = 2; name in entries; i++) name = name.replace(/(\.[^./]+)?$/, (ext) => ` (${i})${ext}`);
+      entries[name] = [new Uint8Array(await f.arrayBuffer()), { level: 0 }]; // already-compressed pictures: store, don't deflate
+    }
+    const zip = zipSync(entries);
+    return request<ImportResult>("POST", `/notebooks/${notebookId}/import` + qs({ filename: "files.zip", loose: "1" }), undefined, {
+      body: new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }),
+      headers: { "Content-Type": "application/zip" },
+    });
+  },
 
   sources: () => request<{ sources: Source[] }>("GET", "/sources").then((r) => r.sources),
   createSource: (b: { url: string; notebookId: string; ref?: string; paths?: string[]; token?: string; intervalHours?: number }) =>

@@ -151,6 +151,12 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
+Done (multi-file uploads, branch `multi-file-uploads`):
+- Notebooks: "Import files" and "Import folder" take many files at once (picker, folder or drag-and-drop), and a new notebook can start with files. The web app zips the picked files (fflate, stored not deflated) and posts them with `?loose=1`; markdown finds the pictures it links to, and every file nothing links to gets a note of its own showing it
+- Notes: uploads add each link into the latest text (before, a later batch could overwrite links from an earlier one); three at a time, in the order picked; one failure no longer holds back the rest
+- Server guesses a file's type from its name when the browser sends none, so pictures show inline instead of as 📎 links
+- Desktop app: `dragDropEnabled: false`, so files dropped from Explorer reach the web app's drop handlers
+
 Done (security review fixes H1-L8, branch `security-fixes`, not merged yet):
 - Attachments: only png/jpeg/gif/webp/avif, video, audio and PDF inline; everything else downloads; every file gets a sandboxing CSP
 - Sign-in limits per IP (the right X-Forwarded-For entry, `RACKY_TRUSTED_PROXIES`) and per username; failures map capped at 10,000

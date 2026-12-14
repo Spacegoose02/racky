@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, changePassphrase, serverOrigin, type Member, type Person, type Notebook, type Visibility } from "../api";
 import { Icon } from "./Icon";
@@ -32,17 +32,41 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
     if (notebook) api.members(notebook.id).then((r) => { setOwner(r.owner); setMembers(r.members); }).catch(() => {});
   }, [notebook?.id]);
 
-  const doImport = async (file: File | undefined) => {
-    if (!notebook || !file) return;
+  // Files to bring in: picked (several at once), a whole folder, or dropped. A new notebook imports them right after it's made.
+  const [picked, setPicked] = useState<File[]>([]);
+  const [dropping, setDropping] = useState(false);
+  const folderRef = useRef<HTMLInputElement>(null);
+  const importInto = async (nb: Notebook, files: File[]) => {
+    const r = await api.importFiles(nb.id, files);
+    toast(`Imported ${r.notes} notes (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
+  };
+  const addFiles = (list: FileList | null | undefined) => {
+    const files = Array.from(list ?? []).filter((f) => !/(^|\/)\./.test((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name));
+    if (!files.length) return;
+    if (notebook) void doImport(files);
+    else setPicked((p) => [...p, ...files]);
+  };
+  const doImport = async (files: File[]) => {
+    if (!notebook || !files.length) return;
     setBusy(true);
     try {
-      const r = await api.importInto(notebook.id, file);
-      toast(`Imported ${r.notes} notes (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
+      await importInto(notebook, files);
       await refresh();
       onClose();
       nav(`/nb/${notebook.slug}`);
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   };
+  const dropZone = {
+    onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } },
+    onDragLeave: () => setDropping(false),
+    onDrop: (e: DragEvent) => { setDropping(false); if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } },
+  };
+  const fileInputs = (
+    <>
+      <input ref={fileRef} type="file" hidden multiple onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={folderRef} type="file" hidden multiple {...{ webkitdirectory: "" }} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+    </>
+  );
 
   const save = async () => {
     if (!title.trim()) return;
@@ -56,6 +80,9 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
         nb = await api.createNotebook({ ...body, visibility: visibility === "public" ? "private" : visibility, encryption });
         await setKey(nb.id, key);
       } else nb = await api.createNotebook(body);
+      if (!notebook && !encrypt && picked.length) {
+        try { await importInto(nb, picked); } catch (e) { toast(`Notebook made, but the import failed: ${(e as Error).message}`); }
+      }
       await refresh();
       onClose();
       nav(`/nb/${nb.slug}`);
@@ -90,6 +117,19 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
             {!encrypt && !notebook?.encryption && <option value="public">Public: anyone with the link (good for setup guides)</option>}
           </select>
         </label>
+        {!notebook && !encrypt && (
+          <div className={`transfer ${dropping ? "dragging" : ""}`} {...dropZone}>
+            <b className="small">Start with files</b>
+            <span className="muted small">Optional. Pick or drop as many as you like: markdown, pictures, PDFs, a zip or a whole folder. Each picture or file not linked from a markdown note gets a note of its own.</span>
+            <div className="row">
+              <button className="btn small" type="button" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Add files</button>
+              <button className="btn small" type="button" disabled={busy} onClick={() => folderRef.current?.click()}><Icon name="upload" size={14} /> Add folder</button>
+              {picked.length > 0 && <button className="btn small" type="button" onClick={() => setPicked([])}>Clear</button>}
+            </div>
+            {picked.length > 0 && <span className="small">{picked.length} file{picked.length === 1 ? "" : "s"} ready: {picked.slice(0, 5).map((f) => f.name).join(", ")}{picked.length > 5 ? `, and ${picked.length - 5} more` : ""}</span>}
+            {fileInputs}
+          </div>
+        )}
         {!notebook && (
           <div className="transfer">
             <label className="check"><input type="checkbox" checked={encrypt} onChange={(e) => { setEncrypt(e.target.checked); if (e.target.checked && visibility === "public") setVisibility("private"); }} /> <b className="small"><Icon name="lock" size={13} /> End-to-end encrypted</b></label>
@@ -139,13 +179,16 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
         {notebook && isOwner && <NotebookActivity id={notebook.id} />}
         {notebook && notebook.visibility === "public" && visibility === "public" && <SiteSettings notebook={notebook} />}
         {notebook && (
-          <div className="transfer">
-            <span className="muted small">Markdown files, a zip of them, or an Obsidian vault. For OneNote, use Settings, Import from OneNote.</span>
+          <div className={`transfer ${dropping ? "dragging" : ""}`} {...(notebook.encryption ? {} : dropZone)}>
+            <span className="muted small">{notebook.encryption
+              ? "Markdown files, a zip of them, or an Obsidian vault. For OneNote, use Settings, Import from OneNote."
+              : "Pick or drop several files at once: markdown, pictures, PDFs, a zip, an Obsidian vault or a whole folder. For OneNote, use Settings, Import from OneNote."}</span>
             <div className="row">
-              <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Import</button>
+              <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> {busy ? "Importing…" : "Import files"}</button>
+              {!notebook.encryption && <button className="btn small" disabled={busy} onClick={() => folderRef.current?.click()}><Icon name="upload" size={14} /> Import folder</button>}
               <button className="btn small" onClick={() => api.downloadExport(notebook.id).catch((e) => toast((e as Error).message))}><Icon name="download" size={14} /> Export zip</button>
             </div>
-            <input ref={fileRef} type="file" hidden accept=".zip,.md,.markdown,.txt" onChange={(e) => doImport(e.target.files?.[0])} />
+            {fileInputs}
           </div>
         )}
         <div className="modal-actions">

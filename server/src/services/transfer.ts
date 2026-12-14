@@ -7,7 +7,7 @@ import { HttpError, badRequest, forbidden, slugify } from "../util.js";
 import { requireNotebook, type NotebookRow } from "./notebooks.js";
 import { createNote, updateNote, type NoteRow } from "./notes.js";
 import { saveAttachment, type AttachmentRow } from "./attachments.js";
-import { firstHeading, frontMatter, isMarkdownFile, mimeFor, parseFrontMatter, prettyName, resolveRelative, rewriteLinks } from "./markdown.js";
+import { attachmentMarkdown, firstHeading, frontMatter, isMarkdownFile, mimeFor, parseFrontMatter, prettyName, resolveRelative, rewriteLinks } from "./markdown.js";
 
 /**
  * Export: a zip with notebook.json, notes/<slug>.md (front matter + markdown) and
@@ -71,7 +71,11 @@ const pickNb = (nb: NotebookRow) => ({ title: nb.title, slug: nb.slug, descripti
  * file path), so importing the same zip again updates instead of duplicating. Images and files the
  * notes link to are uploaded as attachments.
  */
-export async function importIntoNotebook(ctx: Ctx, actor: Actor, idOrSlug: string, filename: string, data: Uint8Array) {
+export async function importIntoNotebook(
+  ctx: Ctx, actor: Actor, idOrSlug: string, filename: string, data: Uint8Array,
+  /** loose: files no markdown links to (pictures, PDFs, ...) each become a note of their own, with the file shown in it. */
+  opts: { loose?: boolean } = {},
+) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const { nb } = requireNotebook(ctx, actor, idOrSlug, "write");
   let files: Record<string, Uint8Array>;
@@ -106,7 +110,7 @@ export async function importIntoNotebook(ctx: Ctx, actor: Actor, idOrSlug: strin
   }
   const isExport = "notebook.json" in files;
   const docs = Object.keys(files).filter((n) => isMarkdownFile(n) || /\.txt$/i.test(n));
-  if (!docs.length) throw badRequest("no markdown files found");
+  if (!docs.length && !opts.loose) throw badRequest("no markdown files found");
   if (docs.length > 5000) throw badRequest("too many files (max 5000)");
 
   const uploaded = new Map<string, string>(); // zip path -> attachment url
@@ -154,6 +158,32 @@ export async function importIntoNotebook(ctx: Ctx, actor: Actor, idOrSlug: strin
       created++;
     }
   }
+  // Several files picked at once: the ones no note links to get a note each, so nothing is left behind.
+  let looseNotes = 0;
+  if (opts.loose) {
+    const extra = Object.keys(files).filter((n) => !docs.includes(n) && !uploaded.has(n) && n !== "notebook.json").sort();
+    if (extra.length > 5000) throw badRequest("too many files (max 5000)");
+    for (const name of extra) {
+      const base = posix.basename(name);
+      const att = await saveAttachment(ctx, actor, { filename: base, mime: mimeFor(name), body: new Blob([files[name]! as Uint8Array<ArrayBuffer>]).stream() });
+      attachments++;
+      looseNotes++;
+      const title = base.replace(/\.[^.]+$/, "") || base;
+      const content = `# ${title}\n\n${attachmentMarkdown(att)}\n`;
+      const slug = slugify(name);
+      const existing = ctx.db.prepare("SELECT id FROM notes WHERE notebook_id = ? AND slug = ? AND deleted_at IS NULL").get(nb.id, slug) as { id: string } | undefined;
+      if (existing) {
+        updateNote(ctx, actor, existing.id, { content, title }, "import");
+        ownedNoteIds.push(existing.id);
+        updated++;
+      } else {
+        const n = createNote(ctx, actor, { notebookId: nb.id, content, title, slug, kind: "note" }, "import");
+        ownedNoteIds.push(n.id);
+        created++;
+      }
+    }
+  }
   if (!ownedNoteIds.length && uploaded.size) throw new HttpError(400, "bad_request", "nothing imported");
-  return { created, updated, attachments, notes: docs.length };
+  if (!ownedNoteIds.length) throw badRequest("nothing to import");
+  return { created, updated, attachments, notes: docs.length + looseNotes };
 }
