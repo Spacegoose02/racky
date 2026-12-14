@@ -289,6 +289,8 @@ Done (v0.28.0): markdown files dropped or picked into a note or quick capture be
 
 Done (v0.27.0): PDFs as notebooks: an imported PDF becomes an overview note plus a note per page of its text (see the top of Status).
 
+Done (v0.28.1): tall dialogs (Notebook settings) scroll inside the window, with Save/Cancel kept at the bottom (`.modal` max-height + sticky `.modal-actions`).
+
 Known rough edges in the web app:
 - Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).
 
