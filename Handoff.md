@@ -274,6 +274,8 @@ Done (v0.25.1): user guide updated for v0.25.0; version bump only, no code chang
 
 Done (v0.26.0): multi-file uploads for notebooks and notes (see the top of Status).
 
+Done (v0.27.0): PDFs as notebooks: an imported PDF becomes an overview note plus a note per page of its text (see the top of Status).
+
 Known rough edges in the web app:
 - Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).
 
