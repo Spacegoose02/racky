@@ -151,7 +151,7 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
-Done (multi-file uploads, branch `multi-file-uploads`):
+Done (v0.26.0, multi-file uploads):
 - Notebooks: "Import files" and "Import folder" take many files at once (picker, folder or drag-and-drop), and a new notebook can start with files. The web app zips the picked files (fflate, stored not deflated) and posts them with `?loose=1`; markdown finds the pictures it links to, and every file nothing links to gets a note of its own showing it
 - Notes: uploads add each link into the latest text (before, a later batch could overwrite links from an earlier one); three at a time, in the order picked; one failure no longer holds back the rest
 - Server guesses a file's type from its name when the browser sends none, so pictures show inline instead of as 📎 links
@@ -264,6 +264,8 @@ Done (polish, v0.25.0):
   `docs/guide/admin.md`); `settings.png` and `spreadsheet.png` retaken with the demo content (Chrome headless, 1360 px @2x)
 
 Done (v0.25.1): user guide updated for v0.25.0; version bump only, no code changes.
+
+Done (v0.26.0): multi-file uploads for notebooks and notes (see the top of Status).
 
 Known rough edges in the web app:
 - Quick capture can't attach files to an encrypted notebook before the note exists (open the note to attach).
