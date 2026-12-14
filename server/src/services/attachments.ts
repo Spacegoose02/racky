@@ -9,6 +9,7 @@ import { requireNote, type NoteRow } from "./notes.js";
 import { isPublic } from "./publicPages.js";
 import type { NotebookRow } from "./notebooks.js";
 import { indexFiles } from "./fileText.js";
+import { mimeFor } from "./markdown.js";
 
 function isPublicNoteId(ctx: Ctx, noteId: string) {
   const n = ctx.db.prepare("SELECT * FROM notes WHERE id = ?").get(noteId) as NoteRow | undefined;
@@ -103,7 +104,7 @@ export async function saveAttachment(
     note_id: opts.noteId ?? null,
     owner_id: actor.user.id,
     filename: encrypted ? "encrypted" : sanitizeFilename(opts.filename),
-    mime: encrypted ? "application/octet-stream" : opts.mime?.split(";")[0]?.trim() || "application/octet-stream",
+    mime: encrypted ? "application/octet-stream" : guessMime(opts.mime, opts.filename),
     size,
     sha256: hash.digest("hex"),
     storage_path: rel,
@@ -197,4 +198,10 @@ export function deleteAttachment(ctx: Ctx, actor: Actor, id: string) {
   ctx.db.prepare("DELETE FROM attachments WHERE id = ?").run(a.id);
   ctx.db.prepare("DELETE FROM attachment_fts WHERE attachment_id = ?").run(a.id);
   fs.rmSync(file, { force: true });
+}
+
+/** The sent Content-Type, or one from the file extension when the browser sent none (some browsers send none, or application/octet-stream, for some file types). */
+function guessMime(sent: string | null | undefined, filename: string) {
+  const m = sent?.split(";")[0]?.trim().toLowerCase();
+  return m && m !== "application/octet-stream" ? m : mimeFor(filename);
 }

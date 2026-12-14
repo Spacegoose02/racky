@@ -166,6 +166,40 @@ describe("import and export", () => {
     expect(daily.content).toContain("[my plants](/vault/plants)");
   });
 
+  it("imports several files picked together: pictures and PDFs get notes, linked pictures show inline", async () => {
+    const v = await nb("Trip");
+    const zip = zipSync({
+      "plan.md": strToU8("# Plan\n![map](map.png)"),
+      "map.png": strToU8("PNG"),
+      "beach.jpg": strToU8("JPG"),
+      "tickets.pdf": strToU8("%PDF"),
+    });
+    const r = await t.call("POST", `/api/notebooks/${v.id}/import?filename=files.zip&loose=1`, { token: tok, raw: zip });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ created: 3, attachments: 3, notes: 3 });
+    const notes = (await t.call("GET", `/api/notes?notebook=${v.id}&full=true`, { token: tok })).body.notes;
+    const by = (title: string) => notes.find((n: any) => n.title === title);
+    expect(by("Plan").content).toMatch(/!\[map\]\(\/api\/attachments\/[0-9a-f]{24}\)/);
+    expect(by("beach").content).toMatch(/!\[beach\.jpg\]\(\/api\/attachments\//);
+    expect(by("tickets").content).toMatch(/\[📎 tickets\.pdf\]\(\/api\/attachments\//);
+    // Only pictures, no markdown at all, works too; importing again updates instead of duplicating.
+    const pics = zipSync({ "a.png": strToU8("A"), "b.png": strToU8("B") });
+    const p = await nb("Pics");
+    expect((await t.call("POST", `/api/notebooks/${p.id}/import?filename=files.zip&loose=1`, { token: tok, raw: pics })).body).toMatchObject({ created: 2 });
+    expect((await t.call("POST", `/api/notebooks/${p.id}/import?filename=files.zip&loose=1`, { token: tok, raw: pics })).body).toMatchObject({ created: 0, updated: 2 });
+    // Without loose, a zip with no markdown is still refused.
+    expect((await t.call("POST", `/api/notebooks/${p.id}/import?filename=files.zip`, { token: tok, raw: pics })).status).toBe(400);
+  });
+
+  it("guesses a file's type from its name when the browser sends none", async () => {
+    const v = await nb("Guess");
+    const note = (await t.call("POST", "/api/notes", { token: tok, body: { notebookId: v.id, content: "x" } })).body;
+    const up = await t.call("POST", `/api/notes/${note.id}/attachments?filename=photo.webp`, { token: tok, raw: "WEBP", headers: { "content-type": "application/octet-stream" } });
+    expect(up.body.mime).toBe("image/webp");
+    const png = await t.call("POST", `/api/notes/${note.id}/attachments?filename=x.png`, { token: tok, raw: "P", headers: { "content-type": "image/png" } });
+    expect(png.body.mime).toBe("image/png");
+  });
+
   it("imports a single markdown file and rejects other types", async () => {
     const v = await nb("Inbox");
     const r = await t.call("POST", `/api/notebooks/${v.id}/import?filename=todo.md`, { token: tok, raw: "# Todo\n- [ ] x" });

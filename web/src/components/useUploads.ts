@@ -1,4 +1,4 @@
-import { useCallback, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
+import { useCallback, useRef, useState, type ClipboardEvent, type DragEvent, type RefObject } from "react";
 import { api, attachmentMarkdown, uploadEncrypted } from "../api";
 import { isEncryptedNotebook } from "../crypto";
 
@@ -16,14 +16,21 @@ export function useUploads(
   const [uploading, setUploading] = useState(0);
   const [dragging, setDragging] = useState(false);
 
+  // Uploads finish after more typing or other uploads, so always insert into the latest text.
+  // (Inserting into the text from when the upload began dropped links from files added meanwhile.)
+  const latest = useRef(value);
+  latest.current = value;
+
   const insert = useCallback(
     (text: string) => {
       const el = ref.current;
-      const start = el?.selectionStart ?? value.length;
-      const end = el?.selectionEnd ?? value.length;
+      const value = latest.current;
+      const start = Math.min(el?.selectionStart ?? value.length, value.length);
+      const end = Math.min(el?.selectionEnd ?? value.length, value.length);
       const before = value.slice(0, start);
       const pad = before && !before.endsWith("\n") ? "\n" : "";
       const next = before + pad + text + "\n" + value.slice(end);
+      latest.current = next;
       setValue(next);
       requestAnimationFrame(() => {
         if (!el) return;
@@ -33,7 +40,7 @@ export function useUploads(
       });
       return next;
     },
-    [ref, value, setValue],
+    [ref, setValue],
   );
 
   const uploadFiles = useCallback(
@@ -45,17 +52,29 @@ export function useUploads(
         return;
       }
       setUploading((n) => n + files.length);
-      const links: string[] = [];
-      for (const f of files) {
-        try {
-          links.push(encrypted ? await uploadEncrypted(f, opts.noteId!) : attachmentMarkdown(await api.upload(f, opts.noteId)));
-        } catch (e) {
-          opts.onError?.(`Upload of ${f.name} failed: ${(e as Error).message}`);
-        } finally {
-          setUploading((n) => n - 1);
+      // A few at a time; each link goes in, in the order picked, as soon as it and those before it are done.
+      const results: (string | null | undefined)[] = files.map(() => undefined);
+      let next = 0, shown = 0;
+      const flush = () => {
+        const ready: string[] = [];
+        while (shown < files.length && results[shown] !== undefined) { const r = results[shown++]; if (r) ready.push(r); }
+        if (ready.length) insert(ready.join("\n"));
+      };
+      const worker = async () => {
+        while (next < files.length) {
+          const i = next++, f = files[i]!;
+          try {
+            results[i] = encrypted ? await uploadEncrypted(f, opts.noteId!) : attachmentMarkdown(await api.upload(f, opts.noteId));
+          } catch (e) {
+            results[i] = null;
+            opts.onError?.(`Upload of ${f.name || "file"} failed: ${(e as Error).message}`);
+          } finally {
+            setUploading((n) => n - 1);
+          }
+          flush();
         }
-      }
-      if (links.length) insert(links.join("\n"));
+      };
+      await Promise.all(Array.from({ length: Math.min(3, files.length) }, worker));
     },
     [insert, opts],
   );

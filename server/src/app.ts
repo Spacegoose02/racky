@@ -410,7 +410,8 @@ export function createApp(ctx: Ctx) {
     const tooBig = () => new HttpError(413, "too_large", `max import is ${max} bytes`);
     if (Number(c.req.header("content-length") ?? 0) > max) throw tooBig();
     const data = await readCapped(c.req.raw.body, max, tooBig);
-    return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data));
+    // ?loose=1: the zip holds files picked together (the app's multi-file import), so pictures and PDFs become notes too.
+    return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data, { loose: c.req.query("loose") === "1" }));
   });
 
   // Repo doc sources (GitHub / Forgejo)

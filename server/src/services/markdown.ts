@@ -120,5 +120,13 @@ export const MIME_BY_EXT: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
   avif: "image/avif", ico: "image/x-icon", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf", zip: "application/zip",
   txt: "text/plain", json: "application/json", yml: "text/yaml", yaml: "text/yaml",
+  bmp: "image/bmp", m4v: "video/mp4",
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", flac: "audio/flac", opus: "audio/ogg",
 };
 export const mimeFor = (p: string) => MIME_BY_EXT[p.split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
+
+/** Markdown that shows an uploaded file: pictures, video and audio inline, anything else as a 📎 link. */
+export function attachmentMarkdown(a: { filename: string; mime: string; url: string }) {
+  const name = a.filename.replace(/[[\]]/g, "");
+  return /^(image|audio|video)\//.test(a.mime) ? `![${name}](${a.url})` : `[📎 ${name}](${a.url})`;
+}
