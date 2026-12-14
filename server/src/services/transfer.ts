@@ -7,6 +7,7 @@ import { HttpError, badRequest, forbidden, slugify } from "../util.js";
 import { requireNotebook, type NotebookRow } from "./notebooks.js";
 import { createNote, updateNote, type NoteRow } from "./notes.js";
 import { saveAttachment, type AttachmentRow } from "./attachments.js";
+import { canSplitPdfs, importPdfAsPages, isPdf } from "./pdfNotebook.js";
 import { attachmentMarkdown, firstHeading, frontMatter, isMarkdownFile, mimeFor, parseFrontMatter, prettyName, resolveRelative, rewriteLinks } from "./markdown.js";
 
 /**
@@ -73,8 +74,12 @@ const pickNb = (nb: NotebookRow) => ({ title: nb.title, slug: nb.slug, descripti
  */
 export async function importIntoNotebook(
   ctx: Ctx, actor: Actor, idOrSlug: string, filename: string, data: Uint8Array,
-  /** loose: files no markdown links to (pictures, PDFs, ...) each become a note of their own, with the file shown in it. */
-  opts: { loose?: boolean } = {},
+  /**
+   * loose: files no markdown links to (pictures, PDFs, ...) each become a note of their own, with the file shown in it.
+   * pdf: what a loose PDF becomes. "pages" (default): an overview note showing the PDF with a note per page of its
+   * text under it (services/pdfNotebook.ts). "file": one note showing the file.
+   */
+  opts: { loose?: boolean; pdf?: "pages" | "file" } = {},
 ) {
   if (actor.scope === "read") throw forbidden("token is read-only");
   const { nb } = requireNotebook(ctx, actor, idOrSlug, "write");
@@ -98,8 +103,12 @@ export async function importIntoNotebook(
     }
   } else if (isMarkdownFile(filename) || /\.txt$/i.test(filename)) {
     files = { [posix.basename(filename)]: data };
+  } else if (isPdf(filename)) {
+    // A PDF on its own (API, scripts): the same as picking just that file in the app.
+    files = { [posix.basename(filename)]: data };
+    opts = { ...opts, loose: true };
   } else {
-    throw badRequest("import a .zip, .md or .txt file");
+    throw badRequest("import a .zip, .md, .txt or .pdf file");
   }
 
   // Strip a single top folder ("my-vault/notes/a.md" -> "notes/a.md").
@@ -163,7 +172,17 @@ export async function importIntoNotebook(
   if (opts.loose) {
     const extra = Object.keys(files).filter((n) => !docs.includes(n) && !uploaded.has(n) && n !== "notebook.json").sort();
     if (extra.length > 5000) throw badRequest("too many files (max 5000)");
+    // PDFs become pages of text when the server can read them (not in encrypted notebooks: the server can't write there).
+    const splitPdfs = opts.pdf !== "file" && !nb.encryption && (await canSplitPdfs());
     for (const name of extra) {
+      if (splitPdfs && isPdf(name)) {
+        const r = await importPdfAsPages(ctx, actor, nb, name, files[name]!);
+        if (r) {
+          created += r.created; updated += r.updated; attachments += r.attachments; looseNotes += r.notes;
+          ownedNoteIds.push(...r.noteIds);
+          continue;
+        }
+      }
       const base = posix.basename(name);
       const att = await saveAttachment(ctx, actor, { filename: base, mime: mimeFor(name), body: new Blob([files[name]! as Uint8Array<ArrayBuffer>]).stream() });
       attachments++;

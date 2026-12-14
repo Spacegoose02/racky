@@ -317,7 +317,7 @@ in the background after upload. A result found that way has `file: { id, filenam
 ## Import and export
 | GET | `/notebooks/:id/export` | zip: `notebook.json`, `notes/<slug>.md` (front matter), `attachments/<id>/<file>` |
 |---|---|---|
-| POST | `/notebooks/:id/import?filename=x.zip` | raw body: a `.zip`, `.md` or `.txt`. Zips of markdown, Obsidian vaults and OneNote exports converted to markdown. Linked images and files become attachments, `[[wiki links]]` become links, notes with the same slug are updated. `{ notes, created, updated, attachments }` |
+| POST | `/notebooks/:id/import?filename=x.zip` | raw body: a `.zip`, `.md`, `.txt` or `.pdf`. `&loose=1`: every file nothing links to gets a note. A PDF (on its own, or loose in a zip) becomes an overview note showing the PDF plus a note per page of its text under it (scanned pages: a picture, plus OCR text with tesseract); `&pdf=file` keeps it as one note showing the file instead. Zips of markdown, Obsidian vaults and OneNote exports converted to markdown. Linked images and files become attachments, `[[wiki links]]` become links, notes with the same slug are updated. `{ notes, created, updated, attachments }` |
 
 ## Repo docs (GitHub / Forgejo)
 Each source copies matching markdown files from one repo into one notebook, every `intervalHours` (default 6, 0 = only by hand).

@@ -36,7 +36,7 @@ export function detectTools(): Promise<Tools> {
 /** Tests: pretend some tools are missing. */
 export function setToolsForTest(t: Tools | null) { tools = t ? Promise.resolve(t) : null; }
 
-const run = (cmd: string, args: string[], timeout = 120_000) =>
+export const run = (cmd: string, args: string[], timeout = 120_000) =>
   new Promise<string>((resolve, reject) =>
     execFile(cmd, args, { timeout, maxBuffer: 64 * 1024 * 1024, encoding: "utf8" }, (err, stdout) => (err ? reject(err) : resolve(stdout))),
   );
@@ -59,7 +59,7 @@ function officeText(file: string, name: string): string {
   return names.map((n) => xmlText(strFromU8(zip[n]!))).join("\n");
 }
 
-async function ocr(file: string): Promise<string> {
+export async function ocr(file: string): Promise<string> {
   const lang = process.env.RACKY_OCR_LANG || "eng";
   return run("tesseract", [file, "-", "-l", lang], 180_000);
 }

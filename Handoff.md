@@ -151,6 +151,13 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
+Done (PDFs as notebooks, branch `pdf-notebooks`):
+- Importing a PDF (Import files, a new notebook's "Start with files", or `POST /notebooks/:id/import?filename=x.pdf`) makes an overview note that shows the PDF in the browser's viewer and lists its pages, with a note per page under it holding that page's text as markdown (`services/pdfNotebook.ts`: pdftotext per page, wrapped lines joined, hyphenation undone, bullets and numbered lists kept, short ALL CAPS or numbered lines become `###` headings, markdown and `#tag` syntax escaped). Over 300 pages, pages are grouped so there are at most 300 notes
+- Every page note has the original page folded away under it (`> [!toggle]-` with `![file.pdf (page N)](…)`); scanned pages get a 150 dpi picture and, with tesseract, the OCR text (up to 50 pages per import, the rest picture only)
+- Same file imported again updates the same notes (addresses `<file>` and `<file>-p<N>`). A PDF pdftotext can't read, servers without poppler and encrypted notebooks fall back to the old one-note-per-file import. A checkbox in the import dialogs (and `&pdf=file`) keeps PDFs as files
+- Web: `![x.pdf](/api/attachments/…)` renders as an embedded PDF viewer (`MarkdownView.tsx` `Media`), `(page N)` in the alt opens it at that page; `frame-src` allows `blob:` (and `'self'` in the Tauri CSP) for files loaded through a blob
+- A single PDF picked for a new notebook names the notebook after it
+
 Done (multi-file uploads, branch `multi-file-uploads`):
 - Notebooks: "Import files" and "Import folder" take many files at once (picker, folder or drag-and-drop), and a new notebook can start with files. The web app zips the picked files (fflate, stored not deflated) and posts them with `?loose=1`; markdown finds the pictures it links to, and every file nothing links to gets a note of its own showing it
 - Notes: uploads add each link into the latest text (before, a later batch could overwrite links from an earlier one); three at a time, in the order picked; one failure no longer holds back the rest

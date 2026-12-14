@@ -411,7 +411,7 @@ export function createApp(ctx: Ctx) {
     if (Number(c.req.header("content-length") ?? 0) > max) throw tooBig();
     const data = await readCapped(c.req.raw.body, max, tooBig);
     // ?loose=1: the zip holds files picked together (the app's multi-file import), so pictures and PDFs become notes too.
-    return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data, { loose: c.req.query("loose") === "1" }));
+    return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data, { loose: c.req.query("loose") === "1", pdf: c.req.query("pdf") === "file" ? "file" : "pages" }));
   });
 
   // Repo doc sources (GitHub / Forgejo)
@@ -740,7 +740,7 @@ export function createApp(ctx: Ctx) {
   const CSP = [
     "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data: https:",
     "media-src 'self' blob: https:", "font-src 'self' data:", "connect-src 'self' ws: wss:",
-    "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com https://open.spotify.com https://www.figma.com",
+    "frame-src 'self' blob: https://www.youtube-nocookie.com https://player.vimeo.com https://www.loom.com https://open.spotify.com https://www.figma.com",
     "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
   ].join("; ");
   app.use("*", async (c, next) => {

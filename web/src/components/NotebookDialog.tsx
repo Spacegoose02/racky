@@ -8,6 +8,8 @@ import { ActivityList, ShareLinks } from "./ShareLinks";
 import { checkPassphrase, hasKey, newEncryption, setKey, unlock } from "../crypto";
 import { useStore } from "../store";
 
+const isPdfFile = (f: File) => /\.pdf$/i.test(f.name);
+
 /** Create a notebook, or edit one when `notebook` is passed. */
 export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onClose: () => void }) {
   const { refresh, toast } = useStore();
@@ -34,17 +36,24 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
 
   // Files to bring in: picked (several at once), a whole folder, or dropped. A new notebook imports them right after it's made.
   const [picked, setPicked] = useState<File[]>([]);
+  // PDFs become an overview note with a note per page of their text (default), or stay one note showing the file.
+  const [pdfPages, setPdfPages] = useState(true);
   const [dropping, setDropping] = useState(false);
   const folderRef = useRef<HTMLInputElement>(null);
   const importInto = async (nb: Notebook, files: File[]) => {
-    const r = await api.importFiles(nb.id, files);
+    const r = await api.importFiles(nb.id, files, { pdf: pdfPages ? "pages" : "file" });
     toast(`Imported ${r.notes} notes (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
   };
   const addFiles = (list: FileList | null | undefined) => {
     const files = Array.from(list ?? []).filter((f) => !/(^|\/)\./.test((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name));
     if (!files.length) return;
     if (notebook) void doImport(files);
-    else setPicked((p) => [...p, ...files]);
+    else {
+      setPicked((p) => [...p, ...files]);
+      // Making a notebook from one PDF: name it after the PDF.
+      const pdfs = files.filter(isPdfFile);
+      if (pdfs.length === 1 && files.length === 1) setTitle((t) => t || pdfs[0]!.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").trim());
+    }
   };
   const doImport = async (files: File[]) => {
     if (!notebook || !files.length) return;
@@ -126,6 +135,7 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
               <button className="btn small" type="button" disabled={busy} onClick={() => folderRef.current?.click()}><Icon name="upload" size={14} /> Add folder</button>
               {picked.length > 0 && <button className="btn small" type="button" onClick={() => setPicked([])}>Clear</button>}
             </div>
+            {picked.some(isPdfFile) && <label className="check small"><input type="checkbox" checked={pdfPages} onChange={(e) => setPdfPages(e.target.checked)} /> Turn PDFs into pages of text you can search and edit (the PDF stays attached)</label>}
             {picked.length > 0 && <span className="small">{picked.length} file{picked.length === 1 ? "" : "s"} ready: {picked.slice(0, 5).map((f) => f.name).join(", ")}{picked.length > 5 ? `, and ${picked.length - 5} more` : ""}</span>}
             {fileInputs}
           </div>
@@ -182,12 +192,13 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
           <div className={`transfer ${dropping ? "dragging" : ""}`} {...(notebook.encryption ? {} : dropZone)}>
             <span className="muted small">{notebook.encryption
               ? "Markdown files, a zip of them, or an Obsidian vault. For OneNote, use Settings, Import from OneNote."
-              : "Pick or drop several files at once: markdown, pictures, PDFs, a zip, an Obsidian vault or a whole folder. For OneNote, use Settings, Import from OneNote."}</span>
+              : "Pick or drop several files at once: markdown, pictures, PDFs (each becomes pages of text), a zip, an Obsidian vault or a whole folder. For OneNote, use Settings, Import from OneNote."}</span>
             <div className="row">
               <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> {busy ? "Importing…" : "Import files"}</button>
               {!notebook.encryption && <button className="btn small" disabled={busy} onClick={() => folderRef.current?.click()}><Icon name="upload" size={14} /> Import folder</button>}
               <button className="btn small" onClick={() => api.downloadExport(notebook.id).catch((e) => toast((e as Error).message))}><Icon name="download" size={14} /> Export zip</button>
             </div>
+            {!notebook.encryption && <label className="check small"><input type="checkbox" checked={pdfPages} onChange={(e) => setPdfPages(e.target.checked)} /> Turn PDFs into pages of text you can search and edit (the PDF stays attached)</label>}
             {fileInputs}
           </div>
         )}

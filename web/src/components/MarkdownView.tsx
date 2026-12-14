@@ -44,6 +44,17 @@ function Media({ src, alt, eager }: { src?: string; alt?: string; eager?: boolea
   if (isAudio) return <audio src={url} controls preload="metadata" className="md-audio" />;
   const isVideo = /\.(mp4|webm|mov|m4v)$/i.test(alt ?? "") || /\.(mp4|webm|mov)(\?|$)/i.test(src ?? "");
   if (isVideo) return <video src={url} controls preload="metadata" className="md-media" />;
+  // ![report.pdf](file) shows the PDF in the browser's viewer; "![report.pdf (page 3)](file)" opens it at that page.
+  const pdf = (alt ?? "").match(/\.pdf(?:\s*\(page (\d+)\))?$/i);
+  if (pdf && src?.startsWith("/api/attachments/")) {
+    const page = pdf[1] ? `#page=${pdf[1]}` : "";
+    return (
+      <span className="md-pdf">
+        {url ? <iframe src={url.split("#")[0] + page} title={alt} loading="lazy" /> : <span className="md-pdf-wait">Loading {alt}…</span>}
+        <a className="md-file" href={fileUrl(src.split("#")[0] + "?download")}>📎 {alt?.replace(/\s*\(page \d+\)$/i, "")}</a>
+      </span>
+    );
+  }
   return <img src={url} alt={alt} loading={eager ? "eager" : "lazy"} className="md-media" />;
 }
 

@@ -298,7 +298,7 @@ const net = {
    * anything else is zipped together here so markdown finds the pictures it links to, and files no
    * note links to (pictures, PDFs, ...) each become a note of their own.
    */
-  importFiles: async (notebookId: string, files: File[]): Promise<ImportResult> => {
+  importFiles: async (notebookId: string, files: File[], opts: { pdf?: "pages" | "file" } = {}): Promise<ImportResult> => {
     if (files.length === 1 && /\.(zip|md|markdown|txt)$/i.test(files[0]!.name)) return net.importInto(notebookId, files[0]!);
     const { zipSync } = await import("fflate");
     const entries: Record<string, [Uint8Array, { level: 0 }]> = {};
@@ -308,7 +308,7 @@ const net = {
       entries[name] = [new Uint8Array(await f.arrayBuffer()), { level: 0 }]; // already-compressed pictures: store, don't deflate
     }
     const zip = zipSync(entries);
-    return request<ImportResult>("POST", `/notebooks/${notebookId}/import` + qs({ filename: "files.zip", loose: "1" }), undefined, {
+    return request<ImportResult>("POST", `/notebooks/${notebookId}/import` + qs({ filename: "files.zip", loose: "1", ...(opts.pdf === "file" ? { pdf: "file" } : {}) }), undefined, {
       body: new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }),
       headers: { "Content-Type": "application/zip" },
     });
