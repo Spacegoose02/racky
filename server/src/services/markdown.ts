@@ -59,7 +59,12 @@ export function prettyName(file: string) {
  * Rewrites every relative link/image target in markdown (and <img src>) with `fn`.
  * Absolute URLs, anchors, mailto: and root-relative links are left alone.
  */
-export async function rewriteLinks(md: string, fn: (target: string, isImage: boolean) => Promise<string | null>): Promise<string> {
+export async function rewriteLinks(
+  md: string, fn: (target: string, isImage: boolean) => Promise<string | null>,
+  /** absolute: also hand over https://, /root and #anchor targets, not only relative ones. */
+  opts: { absolute?: boolean } = {},
+): Promise<string> {
+  const wanted = (t: string) => opts.absolute || isRelative(t);
   const parts = md.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/);
   for (let i = 0; i < parts.length; i += 2) {
     let text = parts[i]!;
@@ -67,7 +72,7 @@ export async function rewriteLinks(md: string, fn: (target: string, isImage: boo
     const re = /(!?)\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(\s+"[^"]*")?\s*\)|<img\s[^>]*?src=["']([^"']+)["']/g;
     for (const m of text.matchAll(re)) {
       const target = m[3] ?? m[5]!;
-      if (!isRelative(target)) continue;
+      if (!wanted(target)) continue;
       jobs.push({ from: target, to: fn(target, m[1] === "!" || m[5] !== undefined) });
     }
     const done = await Promise.all(jobs.map((j) => j.to));
@@ -75,7 +80,7 @@ export async function rewriteLinks(md: string, fn: (target: string, isImage: boo
     let k = 0;
     text = text.replace(re, (whole, _bang, _alt, t3, _title, t5) => {
       const target = t3 ?? t5;
-      if (!isRelative(target)) return whole;
+      if (!wanted(target)) return whole;
       const to = done[k++];
       return to ? whole.replace(target, to) : whole;
     });

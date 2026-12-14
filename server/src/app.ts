@@ -14,6 +14,7 @@ import * as N from "./services/notes.js";
 import * as A from "./services/attachments.js";
 import { pullChanges } from "./services/sync.js";
 import { publicNotebook, publicNoteBySlug } from "./services/publicPages.js";
+import { importFromLink, LinkImportInput } from "./services/linkImport.js";
 import { listBackups, restoreBackup, runBackup } from "./backup.js";
 import { VERSION } from "./version.js";
 import { handleMcp } from "./mcp.js";
@@ -413,6 +414,11 @@ export function createApp(ctx: Ctx) {
     // ?loose=1: the zip holds files picked together (the app's multi-file import), so pictures and PDFs become notes too.
     return c.json(await importIntoNotebook(ctx, actor(c), c.req.param("id"), filename, data, { loose: c.req.query("loose") === "1", pdf: c.req.query("pdf") === "file" ? "file" : "pages" }));
   });
+
+  // Import from a link: a GitHub/Forgejo file, folder or repo, or a page or notebook on another Racky (services/linkImport.ts).
+  api.post("/notebooks/:id/import-link", async (c) =>
+    c.json(await importFromLink(ctx, actor(c), c.req.param("id"), await json(c.req.raw, LinkImportInput))),
+  );
 
   // Repo doc sources (GitHub / Forgejo)
   api.get("/sources", (c) => c.json({ sources: SRC.listSources(ctx, actor(c)) }));
