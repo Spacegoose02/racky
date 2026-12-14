@@ -151,6 +151,10 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
+Done (markdown files dropped into notes, branch `md-files-as-notes`):
+- `.md` files picked, dropped or pasted into the note editor or quick capture become notes (sub-pages of the open note; top level from quick capture), linked as `[📄 Title](/n/id)` instead of 📎 downloads. Title: front-matter `title`, else a heading on the first line, else the file name
+- Several uploads finishing in the same frame now go in the order picked (caret kept in a ref until it is placed)
+
 Done (v0.27.0, PDFs as notebooks):
 - Importing a PDF (Import files, a new notebook's "Start with files", or `POST /notebooks/:id/import?filename=x.pdf`) makes an overview note that shows the PDF in the browser's viewer and lists its pages, with a note per page under it holding that page's text as markdown (`services/pdfNotebook.ts`: pdftotext per page, wrapped lines joined, hyphenation undone, bullets and numbered lists kept, short ALL CAPS or numbered lines become `###` headings, markdown and `#tag` syntax escaped). Over 300 pages, pages are grouped so there are at most 300 notes
 - Every page note has the original page folded away under it (`> [!toggle]-` with `![file.pdf (page N)](…)`); scanned pages get a 150 dpi picture and, with tesseract, the OCR text (up to 50 pages per import, the rest picture only)
