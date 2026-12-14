@@ -314,6 +314,10 @@ const net = {
     });
   },
 
+  /** Import from a link: a GitHub/Forgejo file, folder or repo, or a public page, notebook or share link on another Racky. */
+  importLink: (notebookId: string, b: { url: string; token?: string; pdf?: "pages" | "file" }) =>
+    request<ImportResult & { source: "github" | "forgejo" | "racky"; title: string }>("POST", `/notebooks/${notebookId}/import-link`, b),
+
   sources: () => request<{ sources: Source[] }>("GET", "/sources").then((r) => r.sources),
   createSource: (b: { url: string; notebookId: string; ref?: string; paths?: string[]; token?: string; intervalHours?: number }) =>
     request<Source>("POST", "/sources", b),

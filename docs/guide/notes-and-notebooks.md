@@ -9,6 +9,11 @@ export, its doc site and its activity log.
 
 - **Import**: Markdown files, a zip of them, or an Obsidian vault (wiki links keep working).
   OneNote has its own importer in Settings.
+- **Import from a link**: paste a GitHub link (a single `.md` file, a folder like
+  `github.com/you/repo/tree/main/docs`, or a whole repo), the same from a Forgejo or Gitea server,
+  or a public page, notebook or share link from another Racky. The pictures come along, and
+  importing the same link again updates the notes instead of making copies. For a private repo,
+  add a token; it's used for that import only. A new notebook can start from a link too.
 - **Export zip**: every note as a Markdown file plus its attachments. Your notes are never locked in.
 
 ## The note editor

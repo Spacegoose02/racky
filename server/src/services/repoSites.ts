@@ -25,7 +25,7 @@ type SourceLike = { id: string; repo: string; base_url: string; kind: string };
 
 const LANDING = ":landing";
 const START = /(^|\/)(getting[-_ ]?started|quick[-_ ]?start|install(ation)?|setup)(\.(md|markdown|mdx))?$/i;
-const BADGE = /shields\.io|badgen\.net|badge|\/actions\/workflows\/|codecov\.io|travis-ci|circleci|goreportcard|deepsource|sonarcloud/i;
+export const BADGE = /shields\.io|badgen\.net|badge|\/actions\/workflows\/|codecov\.io|travis-ci|circleci|goreportcard|deepsource|sonarcloud/i;
 
 /** "wavelength" -> "Wavelength", "den-duty" -> "Den Duty". */
 export const prettyRepo = (repo: string) =>

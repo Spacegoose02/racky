@@ -110,7 +110,16 @@ export async function importIntoNotebook(
   } else {
     throw badRequest("import a .zip, .md, .txt or .pdf file");
   }
+  return importFileMap(ctx, actor, nb, files, opts);
+}
 
+/**
+ * The import itself, from a map of path -> bytes (an unpacked zip, or files fetched from a link by
+ * services/linkImport.ts). The caller has checked the actor may write to `nb`.
+ */
+export async function importFileMap(
+  ctx: Ctx, actor: Actor, nb: NotebookRow, files: Record<string, Uint8Array>, opts: { loose?: boolean; pdf?: "pages" | "file" } = {},
+) {
   // Strip a single top folder ("my-vault/notes/a.md" -> "notes/a.md").
   const names = Object.keys(files);
   const top = names[0]?.split("/")[0];

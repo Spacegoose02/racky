@@ -44,6 +44,35 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
     const r = await api.importFiles(nb.id, files, { pdf: pdfPages ? "pages" : "file" });
     toast(`Imported ${r.notes} notes (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
   };
+  // Or a link: GitHub file/folder/repo, or a page or notebook on another Racky. The token is for private repos and isn't kept.
+  const [link, setLink] = useState("");
+  const [linkToken, setLinkToken] = useState("");
+  const importLink = async (nb: Notebook) => {
+    const r = await api.importLink(nb.id, { url: link.trim(), ...(linkToken.trim() ? { token: linkToken.trim() } : {}), pdf: pdfPages ? "pages" : "file" });
+    toast(`Imported ${r.notes} notes from ${r.title} (${r.created} new, ${r.updated} updated, ${r.attachments} files)`);
+    setLink("");
+  };
+  const doLinkImport = async () => {
+    if (!notebook || !link.trim()) return;
+    setBusy(true);
+    try {
+      await importLink(notebook);
+      await refresh();
+      onClose();
+      nav(`/nb/${notebook.slug}`);
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  const linkInputs = (onEnter?: () => void) => (
+    <>
+      <input
+        type="url" inputMode="url" placeholder="https://github.com/owner/repo/tree/main/docs, or a Racky page"
+        value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }}
+      />
+      {/github\.com|\/src\/branch\//i.test(link) && (
+        <input type="password" autoComplete="off" placeholder="Token for a private repo (optional, not saved)" value={linkToken} onChange={(e) => setLinkToken(e.target.value)} />
+      )}
+    </>
+  );
   const addFiles = (list: FileList | null | undefined) => {
     const files = Array.from(list ?? []).filter((f) => !/(^|\/)\./.test((f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name));
     if (!files.length) return;
@@ -92,6 +121,9 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
       if (!notebook && !encrypt && picked.length) {
         try { await importInto(nb, picked); } catch (e) { toast(`Notebook made, but the import failed: ${(e as Error).message}`); }
       }
+      if (!notebook && !encrypt && link.trim()) {
+        try { await importLink(nb); } catch (e) { toast(`Notebook made, but the link import failed: ${(e as Error).message}`); }
+      }
       await refresh();
       onClose();
       nav(`/nb/${nb.slug}`);
@@ -136,6 +168,8 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
               {picked.length > 0 && <button className="btn small" type="button" onClick={() => setPicked([])}>Clear</button>}
             </div>
             {picked.some(isPdfFile) && <label className="check small"><input type="checkbox" checked={pdfPages} onChange={(e) => setPdfPages(e.target.checked)} /> Turn PDFs into pages of text you can search and edit (the PDF stays attached)</label>}
+            <span className="muted small">Or bring in a link: a GitHub file, folder or repo, or a page or notebook on another Racky.</span>
+            {linkInputs()}
             {picked.length > 0 && <span className="small">{picked.length} file{picked.length === 1 ? "" : "s"} ready: {picked.slice(0, 5).map((f) => f.name).join(", ")}{picked.length > 5 ? `, and ${picked.length - 5} more` : ""}</span>}
             {fileInputs}
           </div>
@@ -198,6 +232,14 @@ export function NotebookDialog({ notebook, onClose }: { notebook?: Notebook; onC
               {!notebook.encryption && <button className="btn small" disabled={busy} onClick={() => folderRef.current?.click()}><Icon name="upload" size={14} /> Import folder</button>}
               <button className="btn small" onClick={() => api.downloadExport(notebook.id).catch((e) => toast((e as Error).message))}><Icon name="download" size={14} /> Export zip</button>
             </div>
+            {!notebook.encryption && (
+              <div className="link-import">
+                <b className="small">Import from a link</b>
+                <span className="muted small">A GitHub (or Forgejo) file, folder or whole repo, or a public page, notebook or share link on another Racky. Pictures come along; importing the same link again updates the notes.</span>
+                {linkInputs(() => void doLinkImport())}
+                <div className="row"><button className="btn small" disabled={busy || !link.trim()} onClick={() => void doLinkImport()}><Icon name="download" size={14} /> {busy ? "Importing…" : "Import link"}</button></div>
+              </div>
+            )}
             {!notebook.encryption && <label className="check small"><input type="checkbox" checked={pdfPages} onChange={(e) => setPdfPages(e.target.checked)} /> Turn PDFs into pages of text you can search and edit (the PDF stays attached)</label>}
             {fileInputs}
           </div>

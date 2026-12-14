@@ -333,6 +333,7 @@ a.chip:hover { color: var(--text); text-decoration: none; }
 .error-text { color: var(--danger, #d33); }
 .transfer { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 10px; }
 .transfer.dragging { outline: 2px dashed var(--pencil); outline-offset: 4px; border-radius: 4px; }
+.link-import { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 
 /* App sync state in the sidebar */
 .sync-state { display: flex; align-items: center; gap: 8px; background: none; border: none; color: var(--muted); font-size: 0.8rem; padding: 4px 8px; cursor: pointer; text-align: left; }
