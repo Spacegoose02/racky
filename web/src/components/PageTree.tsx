@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api, type TreePage } from "../api";
 import { Icon } from "./Icon";
@@ -34,7 +34,7 @@ export function useTree(notebookId: string | undefined) {
  * With canEdit, pages can be dragged: drop on the top or bottom edge of a page to go before or after it,
  * or on its middle to become one of its sub-pages.
  */
-export function PageTree({ notebookId, activeId, compact, title, canEdit }: { notebookId: string; activeId?: string; compact?: boolean; title?: string; canEdit?: boolean }) {
+export function PageTree({ notebookId, activeId, compact, title, canEdit, action }: { notebookId: string; activeId?: string; compact?: boolean; title?: string; canEdit?: boolean; action?: ReactNode }) {
   const loaded = useTree(notebookId);
   const [local, setLocal] = useState<TreePage[] | null>(null);
   useEffect(() => setLocal(null), [loaded]);
@@ -133,5 +133,5 @@ export function PageTree({ notebookId, activeId, compact, title, canEdit }: { no
       {error && <div className="small error">{error}</div>}
     </div>
   );
-  return title ? <div className="card notebook-pages"><h3>{title}</h3>{body}</div> : body;
+  return title ? <div className="card notebook-pages"><h3>{title}{action && <span className="notebook-pages-action">{action}</span>}</h3>{body}</div> : body;
 }

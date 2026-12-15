@@ -272,6 +272,8 @@ Notes take `parentId` (a note in the same notebook, or null) and `position` (sor
 | DELETE | `/notebooks/:id/versions/:label` | owner |
 | GET | `/notebooks/:id/tree` | `{ pages: [{ id, title, slug, kind, pinned, parentId, position, updatedAt }] }` (memos left out) |
 | PUT | `/notebooks/:id/order` | `{ parentId: string \| null, ids: string[] }`: put these pages in this order under that parent (null = top level); pages from another parent move there. Needs write access. Only the order changes (no new version, `updatedAt` kept). Returns the tree like `GET /notebooks/:id/tree` |
+| POST | `/notebooks/:id/organize` | `{ parentId: string \| null }`: Organize with AI. The AI model from Settings > AI reads the pages directly under that page (null = the notebook's top level) and proposes `{ plan, pages }`: `plan` is `{ parentId, overview: { title, intro } \| null, overviewId, groups: [{ title \| null, summary, pages: [{ id, blurb }] }] }`. Changes nothing. 409 when AI isn't set up; 400 for encrypted notebooks, fewer than 2 pages or more than 150. Needs write access |
+| POST | `/notebooks/:id/organize/apply` | `{ plan }` (as proposed, possibly edited): makes a section page for every group with a title and moves its pages under it, writes the overview page (table of contents; an earlier overview, `overviewId`, is rewritten instead of adding another), then orders everything under the parent: overview first, then the groups. Pages left out of the plan stay, at the end. Moved pages keep their text, version and `updatedAt`. Returns `{ overviewId, sections, pages }` (pages = the tree) |
 |---|---|---|
 
 ## Knowledge base

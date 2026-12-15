@@ -39,6 +39,7 @@ import * as SL from "./services/shareLinks.js";
 import * as CAP from "./services/capture.js";
 import * as BOT from "./services/bots.js";
 import * as ASK from "./services/ask.js";
+import * as ORG from "./services/organize.js";
 import * as LIVE from "./services/live.js";
 import * as HK from "./services/housekeeping.js";
 import { previewFor, withPreview } from "./services/linkPreview.js";
@@ -403,6 +404,14 @@ export function createApp(ctx: Ctx) {
   api.put("/notebooks/:id/order", async (c) => {
     N.reorderPages(ctx, actor(c), c.req.param("id"), await json(c.req.raw, N.PageOrder));
     return c.json({ pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) });
+  });
+  // Organize with AI: propose a layout for a guide's sub-pages (changes nothing), then apply the reviewed plan.
+  api.post("/notebooks/:id/organize", async (c) =>
+    c.json(await ORG.proposeOrganize(ctx, actor(c), c.req.param("id"), await json(c.req.raw, ORG.OrganizeRequest))),
+  );
+  api.post("/notebooks/:id/organize/apply", async (c) => {
+    const r = ORG.applyOrganize(ctx, actor(c), c.req.param("id"), await json(c.req.raw, ORG.OrganizeApply));
+    return c.json({ ...r, pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) });
   });
   api.get("/notebooks/:id/export", (c) => {
     const { filename, stream } = exportNotebook(ctx, actor(c), c.req.param("id"));
