@@ -271,6 +271,7 @@ Notes take `parentId` (a note in the same notebook, or null) and `position` (sor
 | POST | `/notebooks/:id/versions` | editor: `{ label, notes? }` freezes the public pages as version `label` (letters, digits, `.`, `-`, `_`). 409 if it exists |
 | DELETE | `/notebooks/:id/versions/:label` | owner |
 | GET | `/notebooks/:id/tree` | `{ pages: [{ id, title, slug, kind, pinned, parentId, position, updatedAt }] }` (memos left out) |
+| PUT | `/notebooks/:id/order` | `{ parentId: string \| null, ids: string[] }`: put these pages in this order under that parent (null = top level); pages from another parent move there. Needs write access. Only the order changes (no new version, `updatedAt` kept). Returns the tree like `GET /notebooks/:id/tree` |
 |---|---|---|
 
 ## Knowledge base

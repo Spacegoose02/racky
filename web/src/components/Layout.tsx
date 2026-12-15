@@ -207,7 +207,7 @@ function NotebookRow({ n, open, activeNoteId }: { n: Notebook; open: boolean; ac
             : <button role="menuitem" onClick={() => change({ section: "guides" })}>Move to Guides</button>}
         </div>
       )}
-      {open && <PageTree notebookId={n.id} activeId={activeNoteId} compact />}
+      {open && <PageTree notebookId={n.id} activeId={activeNoteId} compact canEdit={canWrite(n.role)} />}
     </div>
   );
 }

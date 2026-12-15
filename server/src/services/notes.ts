@@ -147,6 +147,35 @@ function checkParent(ctx: Ctx, notebookId: string, parentId: string | null | und
   return p.id;
 }
 
+export const PageOrder = z.object({
+  parentId: z.string().nullable(),
+  ids: z.array(z.string()).min(1).max(2000),
+});
+
+/**
+ * Put pages in the given order under one parent (null = top level), e.g. after a drag in the page tree.
+ * Pages listed get positions 0, 1, 2...; a page coming from another parent is moved under this one.
+ * Only the order changes, so updated_at stays put (the stream isn't reshuffled); seq moves so devices sync it.
+ */
+export function reorderPages(ctx: Ctx, actor: Actor, notebookIdOrSlug: string, input: z.infer<typeof PageOrder>) {
+  const { nb } = requireNotebook(ctx, actor, notebookIdOrSlug, "write");
+  if (new Set(input.ids).size !== input.ids.length) throw badRequest("a page is listed twice");
+  const parentId = checkParent(ctx, nb.id, input.parentId);
+  const rows = input.ids.map((id) => {
+    const n = rawNote(ctx, id);
+    if (!n || n.deleted_at || n.notebook_id !== nb.id || n.kind === "memo") throw badRequest("every page must be in this notebook");
+    // Moving under a new parent: refuse loops (a page under itself or its own sub-page).
+    if ((n.parent_id ?? null) !== parentId) checkParent(ctx, nb.id, parentId, n.id);
+    return n;
+  });
+  ctx.db.transaction(() => {
+    const upd = ctx.db.prepare("UPDATE notes SET parent_id = ?, position = ?, seq = ? WHERE id = ?");
+    rows.forEach((n, i) => {
+      if ((n.parent_id ?? null) !== parentId || n.position !== i) upd.run(parentId, i, nextSeq(ctx.db), n.id);
+    });
+  })();
+}
+
 /** The pages above a note, top first (for breadcrumbs). */
 export function ancestors(ctx: Ctx, note: { parent_id: string | null }) {
   const out: { id: string; title: string; slug: string }[] = [];
