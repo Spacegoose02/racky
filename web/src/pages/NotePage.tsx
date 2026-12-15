@@ -17,6 +17,7 @@ import { EmojiButton } from "../components/EmojiButton";
 import { VoiceButton, appendBlock } from "../components/VoiceButton";
 import { buildTree, useTree, type TreeNode } from "../components/PageTree";
 import { Icon } from "../components/Icon";
+import { OrganizeButton } from "../components/OrganizeDialog";
 import { VisibilityIcon } from "../components/NoteCard";
 import { isDailyNote, isTemplate, useFromTemplate } from "../components/Templates";
 import { DayNav } from "./DailyPage";
@@ -211,6 +212,7 @@ export function NotePage() {
             <VoiceButton noteId={note.id} onInsert={(md) => edit(appendBlock(contentRef.current, md))} onError={toast} />
           )}
           {encrypted && <LockButton notebookId={nb!.id} />}
+          {!readOnly && !encrypted && note && note.kind !== "memo" && <OrganizeButton notebookId={note.notebookId} parentId={note.id} />}
           <ExportMenu note={note} title={title} content={content} />
           {!encrypted && (
             <button className={`icon-btn badge-btn ${panel === "comments" ? "on" : ""}`} title="Comments (select text first to comment on it)" onMouseDown={(e) => e.preventDefault()} onClick={openCommentsPanel}>
@@ -426,6 +428,7 @@ function ParentPicker({ note, readOnly, onPatch }: { note: Note; readOnly: boole
         <span className="muted small">Sub-pages</span>
         {kids.map((k) => <Link key={k.id} to={`/n/${k.id}`}>{k.title}</Link>)}
         {!readOnly && <button className="link-btn small" onClick={addChild}><Icon name="plus" size={12} /> Add a sub-page</button>}
+        {!readOnly && <OrganizeButton notebookId={note.notebookId} parentId={note.id} label="Organize with AI" className="link-btn small" />}
       </div>
     </>
   );

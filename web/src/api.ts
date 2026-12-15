@@ -49,6 +49,13 @@ export interface SavedSearch { id: string; name: string; query: string; position
 export interface Template extends Note { templateName: string | null }
 export interface Prefs { dailyNotebook: string | null; dailyTemplate: string | null }
 export interface TreePage { id: string; title: string; slug: string; kind: string; pinned: boolean; parentId: string | null; position: number | null; updatedAt: string }
+/** A layout proposed by Organize with AI. A group with a title becomes a section page; without one, its pages stay where they are, in that spot. */
+export interface OrganizePlan {
+  parentId: string | null;
+  overview: { title: string; intro: string } | null;
+  overviewId: string | null;
+  groups: { title: string | null; summary: string; pages: { id: string; blurb: string }[] }[];
+}
 export interface LinkTarget { id: string; notebookId: string; slug: string; title: string; kind: string; updatedAt: string; pinned?: boolean }
 export interface NoteLinks { outgoing: { title: string; note: LinkTarget | null }[]; backlinks: LinkTarget[] }
 export interface KnowledgeBase {
@@ -223,6 +230,11 @@ const net = {
   /** Put pages in this order under one parent (null = top level); pages from elsewhere in the notebook move there. */
   reorderPages: (notebookId: string, parentId: string | null, ids: string[]) =>
     request<{ pages: TreePage[] }>("PUT", `/notebooks/${notebookId}/order`, { parentId, ids }).then((r) => r.pages),
+  /** Organize with AI: a proposed layout for the pages under parentId (null = the notebook's top level). Changes nothing. */
+  proposeOrganize: (notebookId: string, parentId: string | null) =>
+    request<{ plan: OrganizePlan; pages: { id: string; title: string; subPages: number }[] }>("POST", `/notebooks/${notebookId}/organize`, { parentId }),
+  applyOrganize: (notebookId: string, plan: OrganizePlan) =>
+    request<{ overviewId: string | null; sections: string[]; pages: TreePage[] }>("POST", `/notebooks/${notebookId}/organize/apply`, { plan }),
 
   capture: () => request<CaptureOverview>("GET", "/capture"),
   setCaptureNotebook: (notebookId: string | null) => request<CaptureOverview>("PUT", "/capture/prefs", { notebookId }),
