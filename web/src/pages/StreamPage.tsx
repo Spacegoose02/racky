@@ -112,7 +112,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
           onViewChange={(v) => setViews((vs) => vs.map((x) => (x.id === v.id ? v : x)))}
           onViewDeleted={() => { setViews((vs) => vs.filter((x) => x.id !== activeView.id)); pickView(null); }} />
       ) : (<>
-      {nb && !tag && <PageTree notebookId={nb.id} title="Pages" />}
+      {nb && !tag && <PageTree notebookId={nb.id} title="Pages" canEdit={canWrite(nb.role)} />}
       {!trash && !pinned && !shared && !locked && (!nb || canWrite(nb.role)) && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}

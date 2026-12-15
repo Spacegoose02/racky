@@ -220,6 +220,9 @@ const net = {
   adminFiles: () => request<{ tools: { pdftotext: boolean; pdftoppm: boolean; tesseract: boolean }; total: number; rows: { status: string; method: string | null; n: number }[] }>("GET", "/admin/files"),
   reindexFiles: (all: boolean) => request<{ ok: boolean }>("POST", "/admin/files/reindex", { all }),
   tree: (notebookId: string) => request<{ pages: TreePage[] }>("GET", `/notebooks/${notebookId}/tree`).then((r) => r.pages),
+  /** Put pages in this order under one parent (null = top level); pages from elsewhere in the notebook move there. */
+  reorderPages: (notebookId: string, parentId: string | null, ids: string[]) =>
+    request<{ pages: TreePage[] }>("PUT", `/notebooks/${notebookId}/order`, { parentId, ids }).then((r) => r.pages),
 
   capture: () => request<CaptureOverview>("GET", "/capture"),
   setCaptureNotebook: (notebookId: string | null) => request<CaptureOverview>("PUT", "/capture/prefs", { notebookId }),

@@ -400,6 +400,10 @@ export function createApp(ctx: Ctx) {
     return c.body(null, 204);
   });
   api.get("/notebooks/:id/tree", (c) => c.json({ pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) }));
+  api.put("/notebooks/:id/order", async (c) => {
+    N.reorderPages(ctx, actor(c), c.req.param("id"), await json(c.req.raw, N.PageOrder));
+    return c.json({ pages: NB.notebookTree(ctx, actor(c), c.req.param("id")) });
+  });
   api.get("/notebooks/:id/export", (c) => {
     const { filename, stream } = exportNotebook(ctx, actor(c), c.req.param("id"));
     return c.body(stream, 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${filename}"` });

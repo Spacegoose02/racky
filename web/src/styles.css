@@ -481,6 +481,11 @@ label.stack { display: grid; gap: 6px; }
 .chev.down { transform: rotate(90deg); }
 .tree-link { flex: 1; min-width: 0; padding: 3px 4px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.9; }
 .tree-link:hover { text-decoration: none; opacity: 1; }
+.tree-row[draggable="true"] { cursor: grab; }
+.tree-row.dragging { opacity: 0.45; }
+.tree-row.drop-before { box-shadow: inset 0 2px 0 var(--accent); border-radius: 0; }
+.tree-row.drop-after { box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
+.tree-row.drop-inside { background: color-mix(in srgb, var(--accent) 22%, transparent); outline: 1px dashed var(--accent); }
 .breadcrumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 0.85rem; color: var(--muted); margin: 2px 0 -4px; }
 .breadcrumbs a { color: var(--muted); }
 .breadcrumbs a:hover { color: var(--text); }
