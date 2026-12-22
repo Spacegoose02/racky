@@ -117,6 +117,10 @@ export function isNetworkError(e: unknown) {
   const s = (e as { status?: number })?.status;
   return s === 502 || s === 503 || s === 504;
 }
+/** Signed out, or asked to slow down: nothing sent now will get through, but the same change can later. */
+const mustWait = (e: unknown) => [401, 408, 425, 429].includes((e as { status?: number })?.status ?? 0);
+/** The server itself failed. It says nothing about the change, so it's worth sending again. */
+const serverFailed = (e: unknown) => ((e as { status?: number })?.status ?? 0) >= 500;
 export function markOffline() { if (status.online) emit({ online: false }); }
 export function markOnline() { if (!status.online) emit({ online: true }); }
 
@@ -326,7 +330,7 @@ export function syncNow(net: Net): Promise<void> {
   return (running ??= (async () => {
     emit({ syncing: true });
     try {
-      await flush(net);
+      const waiting = await flush(net);
       let cursor = (await meta.get<number>("cursor")) ?? 0;
       for (;;) {
         const r = await net.sync(cursor);
@@ -343,7 +347,7 @@ export function syncNow(net: Net): Promise<void> {
           break;
         }
       }
-      emit({ online: true, lastSync: new Date().toISOString(), error: null });
+      emit({ online: true, lastSync: new Date().toISOString(), error: waiting ? "The server had a problem saving some changes. They are kept on this device and sent again." : null });
       void prefetchImages(net);
     } catch (e) {
       if (isNetworkError(e)) emit({ online: false });
@@ -366,9 +370,22 @@ async function prune(access: { notebooks: string[]; sharedNotes: string[] }, kee
   await done(t);
 }
 
+/**
+ * Replay the outbox in order. A change leaves it only once the server took it or refused it for good (note gone, no
+ * access, not valid). Answers how many are still waiting because the server failed on them.
+ */
 async function flush(net: Net) {
   const box = (await all<QueuedOp>("outbox")).sort((a, b) => a.seq! - b.seq!);
+  // Notes with a change that has to wait: later changes to them, and pages put under them, wait too.
+  const held = new Set<string>();
+  let waiting = 0;
   for (const op of box) {
+    const parent = op.kind === "create" ? op.body.parentId : op.kind === "update" ? op.patch.parentId : null;
+    if (held.has(op.id) || (parent && held.has(parent))) {
+      held.add(op.id);
+      waiting++;
+      continue;
+    }
     try {
       if (op.kind === "create") await remember([await net.createNote({ ...op.body, id: op.id })]);
       else if (op.kind === "update") {
@@ -378,13 +395,20 @@ async function flush(net: Net) {
       } else if (op.kind === "delete") await net.deleteNote(op.id);
       else await remember([await net.untrash(op.id)]);
     } catch (e) {
-      if (isNetworkError(e)) throw e; // still offline: keep the rest for later
+      if (isNetworkError(e) || mustWait(e)) throw e; // offline, signed out or slowed down: keep everything for later
+      if (serverFailed(e)) {
+        // One change the server chokes on must not hold up the others.
+        held.add(op.id);
+        waiting++;
+        continue;
+      }
       // The server refused it (e.g. note deleted elsewhere, no access). Drop it so the queue moves on.
       notice(`A change made offline couldn't be saved: ${(e as Error).message}`);
     }
     await del("outbox", op.seq!);
     emit({ pending: status.pending > 0 ? status.pending - 1 : 0 });
   }
+  return waiting;
 }
 
 /** Start background sync: now, every minute, when the network returns and when the app comes back to the front. */
