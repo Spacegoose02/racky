@@ -74,6 +74,9 @@ Deleting a note moves it to the **Trash**, from where you can restore it. After 
 trash a note is deleted for good, with its attached files (an admin can change this with
 `RACKY_TRASH_DAYS`). Deletions also reach your other devices.
 
+A deleted notebook is in the **Trash** too, above the notes. **Restore notebook** brings it back
+with every note that was deleted along with it. The same 30 days apply.
+
 ## Attachments
 
 Pictures, video, audio and PDFs open right in the browser. Any other file (a zip, a Word file, a

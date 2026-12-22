@@ -354,7 +354,7 @@ export function createApp(ctx: Ctx) {
   });
 
   // Notebooks
-  api.get("/notebooks", (c) => c.json({ notebooks: SIDE.withSidebar(ctx, actor(c), NB.listNotebooks(ctx, actor(c))) }));
+  api.get("/notebooks", (c) => qBool(c.req.query("trash")) ? c.json({ notebooks: NB.listDeletedNotebooks(ctx, actor(c)) }) : c.json({ notebooks: SIDE.withSidebar(ctx, actor(c), NB.listNotebooks(ctx, actor(c))) }));
   api.put("/notebooks/:id/sidebar", async (c) => c.json(SIDE.setSidebar(ctx, actor(c), c.req.param("id"), await json(c.req.raw, SIDE.SidebarInput))));
   api.post("/notebooks", async (c) => c.json(NB.createNotebook(ctx, actor(c), await json(c.req.raw, NB.NotebookCreateFull)), 201));
   api.get("/notebooks/:id", (c) => c.json(NB.getNotebook(ctx, actor(c), c.req.param("id"))));
@@ -365,6 +365,8 @@ export function createApp(ctx: Ctx) {
     NB.deleteNotebook(ctx, actor(c), c.req.param("id"));
     return c.body(null, 204);
   });
+
+  api.post("/notebooks/:id/restore", (c) => c.json(NB.restoreNotebook(ctx, actor(c), c.req.param("id"))));
 
   // Export / import a notebook (zip of markdown + attachments).
   api.get("/notebooks/:id/activity", (c) =>

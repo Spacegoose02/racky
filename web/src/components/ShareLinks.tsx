@@ -94,7 +94,7 @@ const LABELS: Record<string, string> = {
   "note.history.restore": "restored an old version of", "note.attachment": "attached a file to", "note.prop.update": "changed properties of",
   "note.comment": "commented on", "comment.update": "edited a comment", "comment.delete": "deleted a comment",
   "note.share.set": "shared", "note.share.delete": "stopped sharing",
-  "notebook.create": "created the notebook", "notebook.update": "changed the notebook settings", "notebook.delete": "deleted the notebook",
+  "notebook.create": "created the notebook", "notebook.update": "changed the notebook settings", "notebook.delete": "deleted the notebook", "notebook.restore": "restored the notebook",
   "notebook.member.set": "changed who has access", "notebook.member.delete": "removed someone from the notebook",
   "notebook.import": "imported into the notebook", "notebook.version": "published a site version", "notebook.site.update": "changed the doc site",
   "notebook.view": "added a view", "view.update": "changed a view", "view.delete": "deleted a view", "notebook.prop.set": "changed the properties",

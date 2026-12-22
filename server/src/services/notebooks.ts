@@ -177,6 +177,37 @@ export function deleteNotebook(ctx: Ctx, actor: Actor, idOrSlug: string) {
   })();
 }
 
+/**
+ * Notebooks this person deleted, newest first, with how many notes come back with each. Once the trash has been
+ * emptied of their notes (RACKY_TRASH_DAYS) there is nothing left to bring back, so they aren't listed.
+ */
+export function listDeletedNotebooks(ctx: Ctx, actor: Actor) {
+  const days = ctx.config.trashDays;
+  const since = days > 0 ? new Date(Date.now() - days * 86400_000).toISOString() : "";
+  const rows = ctx.db
+    .prepare(
+      `SELECT b.*, (SELECT COUNT(*) FROM notes n WHERE n.notebook_id = b.id AND n.deleted_at = b.deleted_at) AS note_count
+       FROM notebooks b WHERE b.owner_id = ? AND b.deleted_at IS NOT NULL AND b.deleted_at >= ? ORDER BY b.deleted_at DESC`,
+    )
+    .all(actor.user.id, since) as (NotebookRow & { note_count: number })[];
+  return rows.map((r) => ({ ...notebookView(r, "owner"), noteCount: r.note_count }));
+}
+
+/** Bring a deleted notebook back with the notes that went with it. Notes trashed before that stay in the trash. */
+export function restoreNotebook(ctx: Ctx, actor: Actor, id: string) {
+  const nb = ctx.db.prepare("SELECT * FROM notebooks WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL").get(id, actor.user.id) as NotebookRow | undefined;
+  if (!nb) throw notFound("deleted notebook");
+  if (actor.scope === "read") throw forbidden("token is read-only");
+  ctx.db.transaction(() => {
+    ctx.db.prepare("UPDATE notebooks SET deleted_at = NULL, updated_at = ?, seq = ? WHERE id = ?").run(now(), nextSeq(ctx.db), nb.id);
+    // deleteNotebook gives its notes the notebook's own deleted_at; that is how they are told apart.
+    const notes = ctx.db.prepare("SELECT id FROM notes WHERE notebook_id = ? AND deleted_at = ?").all(nb.id, nb.deleted_at) as { id: string }[];
+    const upd = ctx.db.prepare("UPDATE notes SET deleted_at = NULL, seq = ? WHERE id = ?");
+    for (const n of notes) upd.run(nextSeq(ctx.db), n.id);
+  })();
+  return getNotebook(ctx, actor, nb.id);
+}
+
 /** Pages (everything but memos) of a notebook with their nesting, for the page tree. */
 export function notebookTree(ctx: Ctx, actor: Actor | null, idOrSlug: string) {
   const { nb, role } = requireNotebook(ctx, actor, idOrSlug, "read");

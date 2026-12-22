@@ -11,6 +11,8 @@ import {
 
 export interface User { id: string; username: string; email: string | null; displayName: string | null; isAdmin: boolean }
 export type Visibility = "private" | "shared" | "public";
+/** A notebook in the trash, and how many notes come back with it. */
+export interface DeletedNotebook extends Notebook { deletedAt: string; noteCount: number }
 export interface Notebook {
   id: string; slug: string; title: string; description: string; visibility: Visibility;
   ownerId: string; createdAt: string; updatedAt: string; role?: Role; encryption?: Encryption | null;
@@ -175,6 +177,8 @@ const net = {
   createNotebook: (b: Partial<Notebook>) => request<Notebook>("POST", "/notebooks", b),
   updateNotebook: (id: string, b: Partial<Notebook>) => request<Notebook>("PATCH", `/notebooks/${id}`, b),
   deleteNotebook: (id: string) => request<void>("DELETE", `/notebooks/${id}`),
+  deletedNotebooks: () => request<{ notebooks: DeletedNotebook[] }>("GET", "/notebooks?trash=true").then((r) => r.notebooks),
+  restoreNotebook: (id: string) => request<Notebook>("POST", `/notebooks/${id}/restore`),
 
   notes: (f: { notebook?: string; tag?: string; pinned?: boolean; kind?: string; trash?: boolean; limit?: number; before?: string; full?: boolean; shared?: boolean }) =>
     request<{ notes: Note[]; nextCursor: string | null }>("GET", "/notes" + qs(f)),
