@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setup } from "./helpers.js";
+import { appendNote } from "../src/services/notes.js";
+import { upsertUser } from "../src/services/users.js";
 
 let t: ReturnType<typeof setup>;
 let tok: string;
@@ -24,6 +26,7 @@ describe("end-to-end encrypted notebooks", () => {
     expect(n.body.slug).toMatch(/^note-/);
     expect(n.body.tags).toEqual([]);
     expect((await t.call("PATCH", `/api/notes/${n.body.id}`, { token: tok, body: { content: "plain" } })).status).toBe(400);
+    expect(() => appendNote(t.ctx, { user: upsertUser(t.ctx, "alice"), scope: "write", via: "token" }, n.body.id, "plain", "mcp")).toThrow(/encrypted/);
     expect((await t.call("PATCH", `/api/notes/${n.body.id}`, { token: tok, body: { content: C("v2"), title: C("Bank 2") } })).body.note.version).toBe(2);
     expect((await t.call("PATCH", `/api/notes/${n.body.id}`, { token: tok, body: { visibility: "public" } })).status).toBe(400);
 

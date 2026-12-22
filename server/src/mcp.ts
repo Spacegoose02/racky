@@ -287,9 +287,7 @@ export function buildMcpServer(ctx: Ctx, actor: Actor, origin = "http://localhos
     },
     async (a) => {
       const id = N.resolveNoteRef(ctx, actor, a.note);
-      const cur = N.getNote(ctx, actor, id);
-      const body = (cur.content ?? "").replace(/\s*$/, "");
-      const r = N.updateNote(ctx, actor, id, { content: body ? `${body}\n\n${a.text}` : a.text }, src);
+      const r = N.appendNote(ctx, actor, id, a.text, src);
       return text({ id, version: r.note.version });
     },
   );

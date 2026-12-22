@@ -7,6 +7,7 @@ import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { setup } from "./helpers.js";
 import { attachLive, liveRoomCount, liveTiming } from "../src/services/live.js";
+import { appendNote } from "../src/services/notes.js";
 import { upsertUser } from "../src/services/users.js";
 
 let t: ReturnType<typeof setup>;
@@ -97,6 +98,37 @@ describe("live editing", () => {
     const a = await open(alice, n.id);
     await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "# Plan\nfirst line\nfrom a script" } });
     await wait(() => a.text.toString() === "# Plan\nfirst line\nfrom a script");
+  });
+
+  it("keeps text that isn't saved yet when something else writes to the note", async () => {
+    const { n } = await note();
+    liveTiming.idleMs = liveTiming.maxMs = 60_000; // nothing below is saved by the timer
+    const actor = { user: upsertUser(t.ctx, "alice"), scope: "write", via: "token" } as const;
+    const a = await open(alice, n.id);
+    const b = await open(alice, n.id);
+    const type = async (s: string) => { a.text.insert(a.text.length, s); await wait(() => b.text.toString() === a.text.toString()); };
+
+    // Adding to the end keeps what was just typed, in the note and in the editor.
+    await type("\ntyped one");
+    appendNote(t.ctx, actor, n.id, "from an agent", "mcp");
+    const want = "# Plan\nfirst line\ntyped one\n\nfrom an agent";
+    expect(await content(n.id)).toBe(want);
+    await wait(() => a.text.toString() === want);
+
+    // Changing a property keeps it too.
+    await type("\ntyped two");
+    expect((await t.call("PATCH", `/api/notes/${n.id}/props`, { token: alice, body: { set: { status: "done" } } })).status).toBe(200);
+    expect(await content(n.id)).toContain("typed two");
+
+    // Replacing the whole text wins, as everywhere in Racky, but what was typed is in history.
+    await wait(() => a.text.toString().includes("status: done"));
+    await type("\ntyped three");
+    await t.call("PATCH", `/api/notes/${n.id}`, { token: alice, body: { content: "replaced" } });
+    await wait(() => a.text.toString() === "replaced");
+    const revs = (await t.call("GET", `/api/notes/${n.id}/history`, { token: alice })).body.revisions;
+    const old = await t.call("GET", `/api/notes/${n.id}/history/${revs[1].version}`, { token: alice });
+    expect(old.body).toMatchObject({ source: "live" });
+    expect(old.body.content).toContain("typed three");
   });
 
   it("merges an editor that reconnects after everyone left, without doubling the text", async () => {
