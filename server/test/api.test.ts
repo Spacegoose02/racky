@@ -190,6 +190,36 @@ describe("notes", () => {
 });
 
 describe("addresses and pasted files", () => {
+  it("restores a deleted notebook with the notes deleted along with it", async () => {
+    const nb = (await t.call("POST", "/api/notebooks", { token: alice, body: { title: "Homelab" } })).body;
+    const add = async (content: string) => (await t.call("POST", "/api/notes", { token: alice, body: { notebookId: nb.id, content } })).body;
+    const kept = await add("# Kept"), old = await add("# Trashed before");
+    await t.call("DELETE", `/api/notes/${old.id}`, { token: alice });
+    await new Promise((r) => setTimeout(r, 5)); // deleted at another moment than the notebook
+    const since = (await t.call("GET", "/api/sync", { token: alice })).body.cursor;
+    await t.call("DELETE", `/api/notebooks/${nb.id}`, { token: alice });
+    expect((await t.call("GET", "/api/notebooks", { token: alice })).body.notebooks).toEqual([]);
+
+    const trash = (await t.call("GET", "/api/notebooks?trash=true", { token: alice })).body.notebooks;
+    expect(trash).toMatchObject([{ id: nb.id, title: "Homelab", noteCount: 1 }]);
+    // Only its owner sees it or can bring it back, and not with a read-only token.
+    expect((await t.call("GET", "/api/notebooks?trash=true", { token: bob })).body.notebooks).toEqual([]);
+    expect((await t.call("POST", `/api/notebooks/${nb.id}/restore`, { token: bob })).status).toBe(404);
+    expect((await t.call("POST", `/api/notebooks/${nb.id}/restore`, { token: t.tokenFor("alice", "read") })).status).toBe(403);
+
+    const r = await t.call("POST", `/api/notebooks/${nb.id}/restore`, { token: alice });
+    expect(r.body).toMatchObject({ id: nb.id, slug: nb.slug, deletedAt: null });
+    const notes = async (q: string) => (await t.call("GET", `/api/notes?notebook=${nb.id}${q}`, { token: alice })).body.notes.map((n: any) => n.id);
+    expect(await notes("")).toEqual([kept.id]);
+    expect(await notes("&trash=true")).toEqual([old.id]);
+    expect((await t.call("GET", "/api/notebooks?trash=true", { token: alice })).body.notebooks).toEqual([]);
+    expect((await t.call("POST", `/api/notebooks/${nb.id}/restore`, { token: alice })).status).toBe(404);
+    // Devices hear that both are back.
+    const sync = (await t.call("GET", `/api/sync?since=${since}`, { token: alice })).body;
+    expect(sync.notebooks).toMatchObject([{ id: nb.id, deletedAt: null }]);
+    expect(sync.notes).toMatchObject([{ id: kept.id, deletedAt: null }]);
+  });
+
   it("slug follows the title in the web editor until the note is public", async () => {
     const nb = await notebook(alice);
     const n = await note(alice, nb.id, "# Draft\nx");

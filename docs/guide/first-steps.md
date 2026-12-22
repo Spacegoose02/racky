@@ -24,7 +24,7 @@ The sidebar on the left is the map of Racky:
 | **Ask** | Ask a question and get an answer built from your notes (needs an AI model set up) |
 | **Docs sites** | Notebooks that are documentation sites, often synced from a GitHub repo |
 | **Knowledge base** | How your pages link together, with a graph |
-| **Trash** | Deleted notes. Restore them from here |
+| **Trash** | Deleted notes and notebooks. Restore them from here |
 | **Settings** | Theme, account, tokens, integrations and admin tools |
 | **Notebooks** | Your everyday notebooks. Click one to open it; the `+` makes a new one |
 | **Guides** | Reference notebooks, such as docs pulled in from GitHub. Click the heading to fold it away |

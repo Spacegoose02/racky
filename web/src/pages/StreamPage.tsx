@@ -8,6 +8,7 @@ import { useStore } from "../store";
 import { Composer } from "../components/Composer";
 import { NoteCard } from "../components/NoteCard";
 import { BurstCard, groupBursts } from "../components/BurstCard";
+import { DeletedNotebooks } from "../components/DeletedNotebooks";
 import { NotebookDialog } from "../components/NotebookDialog";
 import { Icon } from "../components/Icon";
 import { PageTree } from "../components/PageTree";
@@ -28,6 +29,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [editNb, setEditNb] = useState(false);
+  const [deletedNbs, setDeletedNbs] = useState(0);
   // An encrypted notebook shows its notes once unlocked; unlocking reloads the list, decrypted.
   const keys = useKeysVersion();
   const locked = !!nb?.encryption && !hasKey(nb.id);
@@ -118,6 +120,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
       {!trash && !pinned && !shared && !locked && (!nb || canWrite(nb.role)) && (
         <Composer notebookId={nb?.id} defaultTag={tag} onCreated={(n) => setNotes((p) => [n, ...p])} />
       )}
+      {trash && <DeletedNotebooks onCount={setDeletedNbs} />}
       {pinnedNotes.map((n) => <NoteCard key={`${n.id}:${isCipher(n.content) ? "locked" : "open"}`} note={n} onChange={onChange(n.id)} />)}
       {groups.map((g) => (
         <section key={g.label}>
@@ -129,7 +132,7 @@ export function StreamPage({ trash }: { trash?: boolean }) {
               : <NoteCard key={`${it.note.id}:${isCipher(it.note.content) ? "locked" : "open"}`} note={it.note} trash={trash} onChange={onChange(it.note.id)} />)}
         </section>
       ))}
-      {!loading && notes.length === 0 && (
+      {!loading && notes.length === 0 && !(trash && deletedNbs > 0) && (
         <div className="empty">
           <img src="/racky.png" alt="" />
           <p>{trash ? "The trash is empty." : "Nothing here yet. Write your first memo above."}</p>

@@ -108,6 +108,8 @@ Uploads to a note in an encrypted notebook must start with `RKYE2EF1` (encrypted
 | PATCH | `/notebooks/:idOrSlug` | owner only |
 | PUT | `/notebooks/:id/sidebar` | `{ section?: "notebooks" \| "guides" \| null, pinned? }`: where the notebook sits in your own sidebar (null = automatic: repo docs are guides). `GET /notebooks` returns `section` and `sidebarPinned` |
 | DELETE | `/notebooks/:idOrSlug` | owner only, trashes its notes too |
+| GET | `/notebooks?trash=true` | notebooks you deleted within `RACKY_TRASH_DAYS`, each with `deletedAt` and `noteCount` (notes that come back with it) |
+| POST | `/notebooks/:id/restore` | owner only, by id: brings the notebook back with the notes deleted along with it. Notes trashed earlier stay in the trash |
 
 ## Notes
 | GET | `/notes` | `?notebook= &tag= &pinned= &kind= &trash=true &limit= &before=<nextCursor> &full=true` → `{ notes, nextCursor }` (280-char `excerpt` unless `full=true`). Order: pinned first, newest first, then id; `nextCursor` is opaque (pinned flag, updatedAt and id), a plain ISO timestamp also works as `before` |
