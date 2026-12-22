@@ -214,17 +214,21 @@ function claimAttachments(ctx: Ctx, noteId: string, userId: string, content: str
   for (const id of new Set(ids)) upd.run(noteId, id, userId);
 }
 
+const MERGED_SOURCES = new Set<Source>(["live", "web"]);
+
 /**
  * Store a revision. Quick follow-up edits (same person, same source, nothing in between, within
  * RACKY_REVISION_MERGE_MINUTES of the revision's first edit) update the latest revision instead of
  * adding one: live editing saves every few seconds, which would otherwise fill history with
- * near-copies. Conflicts, restores and the first version are never merged, so history keeps
+ * near-copies. Only the editor's own saves (live, web) are merged: agents, scripts, imports and synced
+ * devices send finished text, often several of them under one account, so each of their writes is kept.
+ * Conflicts, restores and the first version are never merged, so history keeps
  * every losing text and the original.
  */
 function addRevision(ctx: Ctx, n: { id: string; version: number; title: string; content: string }, userId: string, source: Source, conflict = false) {
   const ts = now();
   const windowMs = (ctx.config.revisionMergeMinutes ?? 0) * 60_000;
-  if (!conflict && windowMs > 0 && source !== "restore") {
+  if (!conflict && windowMs > 0 && MERGED_SOURCES.has(source)) {
     const last = ctx.db
       .prepare("SELECT id, version, edited_by, source, conflict, created_at, started_at FROM note_revisions WHERE note_id = ? ORDER BY version DESC LIMIT 1")
       .get(n.id) as { id: number; version: number; edited_by: string | null; source: string; conflict: number; created_at: string; started_at: string | null } | undefined;

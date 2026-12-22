@@ -123,8 +123,9 @@ Uploads to a note in an encrypted notebook must start with `RKYE2EF1` (encrypted
 | POST | `/notes/:id/history/:version/restore` | makes a new version with that text |
 
 Optional header `X-Racky-Source: web | sync | mcp | import` is recorded in history.
-Quick edits by the same person from the same source (within `RACKY_REVISION_MERGE_MINUTES`, default 5) update the
-latest revision instead of adding one, so version numbers in history can skip. Conflicts, restores and version 1 are
+Quick edits by the same person in the web editor (within `RACKY_REVISION_MERGE_MINUTES`, default 5) update the
+latest revision instead of adding one, so version numbers in history can skip. Writes from
+agents, scripts, imports and synced devices, conflicts, restores and version 1 are
 never merged. History older than `RACKY_REVISION_KEEP_DAYS` (30) is thinned to one revision per day; the newest
 `RACKY_REVISION_KEEP_LAST` (50) of each note and every conflict are always kept.
 Title defaults to the first line. `#tags` are read from the content (`#work/racky` is nested under `#work`).

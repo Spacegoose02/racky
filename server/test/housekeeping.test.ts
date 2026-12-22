@@ -57,6 +57,18 @@ describe("revision coalescing", () => {
     expect(await versions(note.id)).toEqual([6, 5, 4, 3, 2, 1]);
   });
 
+  it("keeps every write by agents and scripts, even seconds apart under one account", async () => {
+    const { note } = await nbWithNote("original");
+    const put = (content: string, source?: string) =>
+      t.call("PATCH", `/api/notes/${note.id}`, { token: alice, body: { content }, headers: source ? { "x-racky-source": source } : {} });
+    for (const s of ["mcp", undefined, "sync", "import"]) {
+      await put(`first by ${s}`, s);
+      await put(`second by ${s}`, s);
+    }
+    expect(await versions(note.id)).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    expect((await t.call("GET", `/api/notes/${note.id}/history/2`, { token: alice })).body.content).toBe("first by mcp");
+  });
+
   it("can be turned off", async () => {
     t.ctx.config.revisionMergeMinutes = 0;
     const { note } = await nbWithNote();

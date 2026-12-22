@@ -30,7 +30,8 @@ Click any note (or the pencil on a memo) to open the editor.
 - The toolbar adds emoji, attaches files, records a voice note, exports (print or PDF, Word,
   Markdown), opens **comments** (select text first to comment on it) and **history**.
 - **History** keeps earlier versions. Open it to compare and restore an older one. Quick edits
-  by the same person within a few minutes count as one version, and history older than 30 days
+  by the same person within a few minutes count as one version (every write by an AI agent or
+  script is kept), and history older than 30 days
   is thinned to one version per day (the newest 50 of each note are always kept).
 - The **details** panel (the `···` button) sets the notebook, type, visibility, the parent page
   ("Inside page"), the address used in links, and pinning. It also shows links to and from the
