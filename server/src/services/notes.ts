@@ -32,8 +32,15 @@ export interface NoteRow {
 
 export type Source = "api" | "web" | "sync" | "mcp" | "restore" | "import" | "capture" | "live";
 
-/** Called after a note's text changed (not for encrypted notes). Live editing uses it to pass API/app edits to open editors. */
-export const noteHooks: { changed?: (ctx: Ctx, noteId: string, content: string, source: Source) => void } = {};
+/**
+ * Filled in by live.ts. `changed` runs after a note's text changed (not for encrypted notes), to pass API/app edits
+ * to open editors. `flush` saves what people have typed in an open editor but the server hasn't stored yet; it runs
+ * before any other write, so that text is part of the note (and its history) instead of being overwritten unseen.
+ */
+export const noteHooks: {
+  changed?: (ctx: Ctx, noteId: string, content: string, source: Source) => void;
+  flush?: (ctx: Ctx, noteId: string) => void;
+} = {};
 
 export interface NoteView {
   id: string; notebookId: string; slug: string; title: string; content?: string; excerpt?: string; tags: string[];
@@ -103,6 +110,7 @@ export function rawNote(ctx: Ctx, id: string): NoteRow | undefined {
 }
 
 export function requireNote(ctx: Ctx, actor: Actor | null, id: string, need: "read" | "write", allowDeleted = false) {
+  if (need === "write") noteHooks.flush?.(ctx, id);
   const note = rawNote(ctx, id);
   if (!note || (note.deleted_at && !allowDeleted)) throw notFound("note");
   const nbRow = ctx.db.prepare("SELECT * FROM notebooks WHERE id = ?").get(note.notebook_id) as NotebookRow;
@@ -424,6 +432,15 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   })();
   if (textChanged && !enc && content !== note.content) noteHooks.changed?.(ctx, note.id, content, source);
   return { note: noteView(ctx, rawNote(ctx, note.id)!), conflict };
+}
+
+/** Add text to the end of a note, after whatever is there right now (including text still being typed in an open editor). */
+export function appendNote(ctx: Ctx, actor: Actor, id: string, text: string, source: Source = "api") {
+  const { note, nb } = requireNote(ctx, actor, id, "write");
+  // Plain text after the encrypted text would make the whole note unreadable.
+  if (nb.encryption) throw badRequest("this notebook is end-to-end encrypted: open it in the Racky app or web app and unlock it to write here");
+  const body = note.content.replace(/\s*$/, "");
+  return updateNote(ctx, actor, note.id, { content: body ? `${body}\n\n${text}` : text }, source);
 }
 
 export function deleteNote(ctx: Ctx, actor: Actor, id: string) {

@@ -292,6 +292,13 @@ export function flushLive() {
   for (const room of rooms.values()) save(liveCtx, room);
 }
 
+// Before a note is written another way, save what is being typed in it. save() clears `dirty` before it writes, so
+// its own update doesn't come back here for a second round.
+noteHooks.flush = (ctx, noteId) => {
+  const room = rooms.get(noteId);
+  if (room?.dirty) save(ctx, room);
+};
+
 // Edits made another way (API, MCP, apps) show up in open editors.
 noteHooks.changed = (ctx, noteId, content, source) => {
   if (source === "live") return;
