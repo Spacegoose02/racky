@@ -472,6 +472,11 @@ const MIGRATIONS: string[] = [
   CREATE INDEX note_tombstones_seq ON note_tombstones(seq);
   CREATE INDEX notes_trash ON notes(deleted_at) WHERE deleted_at IS NOT NULL;
   `,
+  // 22: notes whose address was chosen (by an agent, an import or by hand) keep it when their title changes.
+  `
+  ALTER TABLE notes ADD COLUMN slug_fixed INTEGER NOT NULL DEFAULT 0;
+  UPDATE notes SET slug_fixed = 1 WHERE id IN (SELECT note_id FROM note_revisions WHERE source IN ('mcp', 'import'));
+  `,
 ];
 
 export function openDb(dbPath: string): DB {

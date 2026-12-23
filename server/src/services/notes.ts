@@ -15,6 +15,8 @@ export interface NoteRow {
   notebook_id: string;
   author_id: string;
   slug: string;
+  /** 1 when the address was chosen rather than made from the title: it then stays put when the title changes. */
+  slug_fixed: number;
   title: string;
   content: string;
   pinned: number;
@@ -273,6 +275,19 @@ function checkEncrypted(nb: NotebookRow, content: string, title: string | undefi
   return true;
 }
 
+/** Agents and imports find their notes by address, so whatever they write keeps it. */
+const FIXED_SLUG_SOURCES = new Set<Source>(["mcp", "import"]);
+
+/** A trashed note gives its address up to a new note that asks for exactly that one. It can still be restored. */
+function freeTrashedSlug(ctx: Ctx, notebookId: string, wanted: string) {
+  const slug = slugify(wanted);
+  const old = ctx.db.prepare("SELECT id FROM notes WHERE notebook_id = ? AND slug = ? AND deleted_at IS NOT NULL").get(notebookId, slug) as { id: string } | undefined;
+  if (!old) return;
+  ctx.db
+    .prepare("UPDATE notes SET slug = ?, seq = ? WHERE id = ?")
+    .run(uniqueNoteSlug(ctx, notebookId, `${slug.slice(0, 72)}-trashed`), nextSeq(ctx.db), old.id);
+}
+
 export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCreate>, source: Source = "api") {
   const { nb } = requireNotebook(ctx, actor, input.notebookId, "write");
   const id = input.id ?? newId();
@@ -281,17 +296,19 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
   const title = input.title || (enc ? "Encrypted note" : deriveTitle(input.content));
   const parentId = checkParent(ctx, nb.id, input.parentId);
   const ts = now();
+  const ownSlug = enc ? undefined : input.slug;
   ctx.db.transaction(() => {
+    if (ownSlug) freeTrashedSlug(ctx, nb.id, ownSlug);
     ctx.db
       .prepare(
         `INSERT INTO notes (id, notebook_id, author_id, slug, title, content, pinned, kind, visibility, version,
-           created_at, updated_at, updated_by, seq, parent_id, position) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?)`,
+           created_at, updated_at, updated_by, seq, parent_id, position, slug_fixed) VALUES (?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)`,
       )
       .run(
         id,
         nb.id,
         actor.user.id,
-        uniqueNoteSlug(ctx, nb.id, enc ? `note-${id.slice(-10)}` : input.slug || title),
+        uniqueNoteSlug(ctx, nb.id, enc ? `note-${id.slice(-10)}` : ownSlug || title),
         title,
         input.content,
         input.pinned ? 1 : 0,
@@ -303,6 +320,7 @@ export function createNote(ctx: Ctx, actor: Actor, input: z.infer<typeof NoteCre
         nextSeq(ctx.db),
         parentId,
         input.position ?? null,
+        ownSlug || FIXED_SLUG_SOURCES.has(source) ? 1 : 0,
       );
     if (!enc) {
       setTags(ctx, id, input.content);
@@ -344,6 +362,7 @@ export function upsertNote(
     .prepare("SELECT id FROM notes WHERE notebook_id = ? AND slug = ? AND deleted_at IS NULL")
     .get(nb.id, slug) as { id: string } | undefined;
   if (existing) {
+    ctx.db.prepare("UPDATE notes SET slug_fixed = 1 WHERE id = ?").run(existing.id); // it was asked for by address
     const r = updateNote(ctx, actor, existing.id, { content: input.content, title: input.title, kind: input.kind, baseVersion: input.baseVersion }, source);
     return { ...r, created: false };
   }
@@ -388,7 +407,8 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   const wasPublic = note.visibility === "public" || (note.visibility === "inherit" && curNb.visibility === "public");
   const autoSlug = note.slug.replace(/-\d+$/, "") === slugify(note.title);
   // Only while typing in the web editor: API, MCP and file writes keep their address stable.
-  const followTitle = !enc && (source === "web" || source === "live") && patch.slug === undefined && title !== note.title && autoSlug && !wasPublic;
+  const followTitle = !enc && (source === "web" || source === "live") && patch.slug === undefined && title !== note.title && autoSlug && !note.slug_fixed && !wasPublic;
+  const slugFixed = note.slug_fixed || patch.slug || FIXED_SLUG_SOURCES.has(source) ? 1 : 0;
   const slug =
     patch.slug !== undefined || notebookId !== note.notebook_id || followTitle
       ? uniqueNoteSlug(ctx, notebookId, patch.slug || (followTitle ? title : note.slug), note.id)
@@ -397,12 +417,13 @@ export function updateNote(ctx: Ctx, actor: Actor, id: string, patch: z.infer<ty
   ctx.db.transaction(() => {
     ctx.db
       .prepare(
-        `UPDATE notes SET notebook_id = ?, slug = ?, title = ?, content = ?, pinned = ?, kind = ?, visibility = ?,
+        `UPDATE notes SET notebook_id = ?, slug = ?, slug_fixed = ?, title = ?, content = ?, pinned = ?, kind = ?, visibility = ?,
            version = ?, updated_at = ?, updated_by = ?, seq = ?, parent_id = ?, position = ? WHERE id = ?`,
       )
       .run(
         notebookId,
         slug,
+        slugFixed,
         title,
         content,
         patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : note.pinned,
