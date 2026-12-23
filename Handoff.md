@@ -152,7 +152,7 @@ Every write bumps a global `change_seq` and stores it on the row's `seq`. That i
 
 ## Status
 
-Done (lost text and other fixes, after v0.30.0):
+Done (v0.30.1, lost text and other fixes):
 - **Typing is kept when something else writes to the note**: every write access to a note first saves what is typed in an open live editor (`noteHooks.flush`, called by `requireNote(..., "write")`, set in live.ts). MCP `append_note` goes through `appendNote` in notes.ts, which reads the text after that save. A whole-note replacement still wins, but the typed text is in history. Appending to an encrypted note is refused (it made the note unreadable)
 - **Every agent and script write is in history**: only the editor's own saves (sources `live` and `web`) share a revision within RACKY_REVISION_MERGE_MINUTES. Writes from `mcp`, `api`, `sync` and `import` always get their own, since several agents can write under one account
 - **Offline changes survive server errors**: `flush` in `web/src/offline.ts` drops a queued change only when the server refuses it for good (400, 403, 404...). 401, 408, 425 and 429 stop the replay and keep everything; a 5xx keeps that note's changes (and pages under it) and sends the rest. Tests in server/test/offline.test.ts run it on `fake-indexeddb`
