@@ -558,12 +558,13 @@ export function createApp(ctx: Ctx) {
   //   POST /api/notes/:id/attachments?filename=photo.png   Content-Type: image/png
   api.get("/notes/:id/attachments", (c) => c.json({ attachments: A.listAttachments(ctx, actor(c), c.req.param("id")) }));
   const upload = (noteId: string | null) => async (c: Context<Env>) => {
-    const filename = c.req.query("filename") ?? c.req.header("x-filename");
+    // The query is already decoded. A header can only hold plain characters, so there a name may come percent-encoded.
+    const filename = c.req.query("filename") ?? tryDecode(c.req.header("x-filename"));
     if (!filename) throw badRequest("pass ?filename=");
     const len = c.req.header("content-length");
     const att = await A.saveAttachment(ctx, actor(c), {
       noteId,
-      filename: decodeURIComponent(filename),
+      filename,
       mime: c.req.header("content-type"),
       body: c.req.raw.body,
       declaredSize: len ? Number(len) : undefined,
@@ -833,6 +834,14 @@ const MIME: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
   ".zip": "application/zip",
 };
+
+function tryDecode(s: string | undefined) {
+  try {
+    return s && decodeURIComponent(s);
+  } catch {
+    return s; // a plain name with a % in it
+  }
+}
 
 function sourceOf(h: string | undefined): N.Source {
   return (["web", "sync", "mcp", "import"] as const).find((s) => s === h) ?? "api";

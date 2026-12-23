@@ -220,6 +220,17 @@ describe("addresses and pasted files", () => {
     expect(sync.notes).toMatchObject([{ id: kept.id, deletedAt: null }]);
   });
 
+  it("keeps a % in an uploaded file's name", async () => {
+    const up = (q: string, headers = {}) => t.call("POST", `/api/attachments${q}`, { token: alice, raw: "img", headers: { "content-type": "image/png", ...headers } });
+    for (const name of ["50% off.png", "a%20b.png", "müsli 100%.png"]) {
+      const r = await up(`?filename=${encodeURIComponent(name)}`);
+      expect([r.status, r.body.filename]).toEqual([201, name]);
+      expect((await t.call("GET", `/api/attachments/${r.body.id}`, { token: alice })).status).toBe(200);
+    }
+    expect((await up("", { "x-filename": "50% off.png" })).body.filename).toBe("50% off.png");
+    expect((await up("", { "x-filename": "m%C3%BCsli.png" })).body.filename).toBe("müsli.png");
+  });
+
   it("slug follows the title in the web editor until the note is public", async () => {
     const nb = await notebook(alice);
     const n = await note(alice, nb.id, "# Draft\nx");
