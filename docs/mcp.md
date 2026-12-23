@@ -53,6 +53,10 @@ to keep the doc site private, `--no-repos` to skip the GitHub ones).
 | `raccboard_link` | link a note to a card, or create a card in a list from a note |
 
 Every write is a new version in the note's history, marked as coming from `mcp`.
+
+A note an agent wrote keeps its address (`notebook/slug`) when someone changes its title in the web
+editor. If the note is in the trash, `write_note` starts a new one at the same address, and the
+trashed one can still be restored (its address then ends in `-trashed`).
 Writes are last-write-wins; pass `base_version` and check `conflict` in the result.
 
 ## Sharing agent files between agents and repos
